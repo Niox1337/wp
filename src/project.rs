@@ -54,6 +54,11 @@ impl Project {
         })
     }
 
+    /// The parsed manifest.
+    pub fn manifest(&self) -> &Value {
+        &self.manifest
+    }
+
     /// The plugin id.
     pub fn id(&self) -> &str {
         self.text("id")
@@ -226,7 +231,7 @@ fn split_command(command: &str) -> Result<Vec<String>, String> {
 
 /// Replaces comments and trailing commas with spaces, so a manifest written as JSONC parses as
 /// JSON and error positions stay where they were.
-fn strip_jsonc(text: &str) -> String {
+pub fn strip_jsonc(text: &str) -> String {
     let chars: Vec<char> = text.trim_start_matches('\u{feff}').chars().collect();
     let mut out: Vec<char> = Vec::with_capacity(chars.len());
     let mut in_string = false;

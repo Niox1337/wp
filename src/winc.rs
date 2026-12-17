@@ -83,13 +83,13 @@ pub fn version(winc: &Path) -> Option<String> {
         .then(|| version.to_owned())
 }
 
-/// Runs `winc plugin check` on `folder` and returns its exit status and its output, standard
-/// output followed by standard error.
-#[allow(dead_code)]
+/// Runs `winc plugin check` on `folder` in English and returns its exit status and its output,
+/// standard output followed by standard error.
 pub fn check(winc: &Path, folder: &Path) -> Result<(ExitStatus, String), String> {
     let output = Command::new(winc)
         .args(["plugin", "check"])
         .arg(folder)
+        .env("LC_ALL", "C")
         .output()
         .map_err(|error| format!("cannot run {}: {error}", winc.display()))?;
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
