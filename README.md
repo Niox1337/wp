@@ -6,10 +6,29 @@ question at a time and explains each step, so a first plugin takes minutes, not 
 ## Install
 
 ```bash
-cargo install --path .
+npm install -g winc-wp
 ```
 
-wp is a single binary with no runtime dependencies.
+The npm package installs the prebuilt binary for macOS, Linux or Windows on x64 and arm64. wp is a single
+binary with no runtime dependencies, so `cargo install --git https://github.com/Niox1337/wp` works as
+well, as do the archives on the GitHub releases page.
+
+## Commands
+
+| Command | What it does |
+| ------- | ------------ |
+| `wp init [FOLDER]` | Asks about a new plugin step by step and writes its folder |
+| `wp build [FOLDER]` | Builds a compiled process into `.winc-bin/` |
+| `wp check [FOLDER]` | Reports problems before the plugin is loaded or published |
+| `wp test [FOLDER]` | Runs the process against a pretend Winc and measures it |
+| `wp dev [FOLDER]` | Opens a separate Winc with the plugin loaded for manual testing |
+| `wp release [FOLDER]` | Bumps the version, packages prebuilt programs, tags and creates the GitHub release |
+| `wp publish [FOLDER]` | Opens the registration pull request in the Winc Registry |
+
+Without a folder, a command works on the plugin in the current folder or the only one in `plugins/`.
+Every command takes `--json` for one JSON object on standard output, `--yes` to answer every question
+with its default, and `--winc PATH` to pick the Winc program, which is otherwise the `WINC` variable,
+`winc` on the `PATH` or the installed app. Every step that leaves the machine asks first.
 
 ## wp init
 
@@ -22,7 +41,8 @@ The wizard starts with the kind of plugin and follows the branches:
 - **Declarative** plugins are a manifest only. Pick any of a command that runs a program (with a
   toolbar, tab bar or status bar button and a shortcut), snippets, a formatter, a language server and
   file extensions for an existing language.
-- **Code** plugins also run a process you write. Pick Python, Node.js or Rust, where the page goes (a
+- **Code** plugins also run a process you write. Pick Python, TypeScript, Node.js, Deno, Go, Rust, Zig,
+  C or another language with your own command line, where the page goes (a
   tab, the sidebar, the bottom panel, a live preview, a file viewer or no page), then the capabilities:
   an action shortcut, following open documents, completion, and the `file` and `edit` permissions.
 
@@ -34,7 +54,7 @@ it is and that the registry accepts:
 | ---- | ------- |
 | `plugin.json` | The manifest, with `$schema` set for editor completion and the `manifestVersion`, `type` and `license` fields the registry requires |
 | `locales/en-US.json` | The texts the manifest references as `%key%` |
-| `main.py`, `main.js` or `Cargo.toml` and `src/main.rs` | A working process with a handler for every capability you picked |
+| `main.py`, `main.ts`, `main.js`, `main.go`, `src/main.rs`, `src/main.zig` or `main.c` | A working process with a handler for every capability you picked, plus `Cargo.toml`, `go.mod`, `build.zig` or `CMakeLists.txt` for compiled ones |
 | `snippets/*.json` | An example snippet, when you picked snippets |
 | `README.md` | What the plugin does and needs, shown to users in Winc and the registry |
 | `CHANGELOG.md` | One heading per version |
@@ -47,13 +67,75 @@ wp also asks which coding agent you use and writes its guide at the repository r
 fast code, no malicious code, no data collection, least permission, no AI co-author lines), how to use wp,
 test and publish, a map of every docs page and the reference pages. A guide that already exists is kept.
 
-The `winc` version range comes from `winc --version` when Winc is on the `PATH`. Otherwise it is
-`>=0.3.601` for declarative plugins and `>=0.3.602`, the first release with the code plugin protocol,
-for code plugins. A Rust process lives in `.winc-bin/`, where Winc puts the
-prebuilt program it downloads from `main.binaries`, and `DEVELOPMENT.md` explains how to publish it.
+Every question has a flag, listed by `wp init --help`, so agents and scripts can write a plugin without
+a terminal.
 
-The process templates depend on nothing beyond the language itself, and `serde_json` for Rust. They show
-the protocol plainly: framing, requests, notifications and answers.
+The `winc` version range comes from the version of the Winc wp finds. Otherwise it is `>=0.3.601` for
+declarative plugins and `>=0.3.602`, the first release with the code plugin protocol, for code plugins.
+A compiled process lives in `.winc-bin/`, where Winc puts the prebuilt program it downloads from
+`main.binaries`, and `DEVELOPMENT.md` explains how to publish it.
+
+The process templates depend on nothing beyond the language itself, `serde_json` for Rust and cJSON,
+included in the plugin under its MIT license, for C. They show the protocol plainly: framing, requests,
+notifications and answers.
+
+## wp build
+
+A process that runs from source needs no build. For a program in `.winc-bin/`, wp runs the toolchain the
+plugin folder uses (`Cargo.toml`, `go.mod`, `build.zig`, `CMakeLists.txt` or a `build` script in
+`package.json`) and copies the program to where `main.command` points. A `wp.toml` at the repository root
+can name another build:
+
+```toml
+[plugins.my-plugin]
+build = "make release"
+output = "out/my-plugin"
+```
+
+## wp check
+
+Runs `winc plugin check` when Winc is found, then adds what Winc leaves out: the registry rules (license,
+README, folder layout, file sizes), versions that disagree between `plugin.json`, the process manifest and
+`CHANGELOG.md`, locale keys missing in one language or never used, path rules, and dependencies a
+run-from-source process needs. A permission audit explains what each permission allows and suggests a
+narrower one. A scan looks for network use, telemetry, code loaded at run time, shell subprocesses,
+minified source and secrets committed to the repository. The exit code is 1 when there are errors.
+
+## wp test
+
+Starts the process the way Winc does and plays Winc: it opens every page, clicks every button, sends
+documents, asks for completion, runs every action, sends an unknown request and exits, checking every
+answer and every rendered node tree. It measures startup, the slowest answer, peak memory and CPU use
+while idle against a budget that `wp.toml` can change:
+
+```toml
+[plugins.my-plugin.budget]
+startup_ms = 1000
+answer_ms = 250
+memory_mb = 200
+idle_cpu_ms = 50
+```
+
+Tests live outside the plugin, in `tests/<folder>/` at the repository root, so they never ship with it.
+Each `tests/<folder>/*.json` is a scenario of messages to send and partial messages to expect, described
+in `wp test --help`. A `tests/<folder>/project` folder is the workspace the process sees.
+
+## wp dev
+
+Builds the plugin and opens a separate Winc whose settings, state and cache live in `.wp/profile/` at the
+repository root, so your own Winc and its settings stay as they are. The plugin is loaded as a
+development plugin in `tests/<folder>/project`, or in a sample project wp writes with a file for every
+language the plugin works with. `--approve` grants its permissions in that profile, `--fresh` starts from
+an empty profile and `--watch` rebuilds when a file changes.
+
+## wp release and wp publish
+
+`wp release` raises the version in `plugin.json`, the process manifest and `CHANGELOG.md`, runs check and
+test, packages a prebuilt program for each platform into an archive with its checksum in `main.binaries`,
+commits, tags and pushes, and creates the GitHub release. `wp publish` fills in the registration file
+from the manifest and the GitHub repository and opens the pull request in the Winc Registry, or updates
+an existing registration. Both show every step and ask before it leaves the machine, and `--dry-run`
+only prints them.
 
 ## Documentation
 
@@ -65,6 +147,9 @@ The plugin docs are at <https://niox1337.github.io/winc-plugin-docs/>.
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+
+`npm/` holds the npm packages. The release workflow builds wp for every platform on a `v*` tag, stages
+the packages with `npm/stage.mjs` and publishes them.
 
 `templates/docs.md` is the documentation part of the agent guide. Refresh it from a checkout of the
 plugin docs with `python3 scripts/docs.py <docs>/content/en/docs`.
