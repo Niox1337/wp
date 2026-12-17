@@ -71,3 +71,7 @@ plugin docs with `python3 scripts/docs.py <docs>/content/en/docs`.
 
 The process templates live in `templates/`. A line `@@if feature` keeps the lines up to its `@@end` only
 for plugins with that feature, and `{{name}}` is replaced with the plugin name as a string literal.
+
+## License
+
+wp is licensed under the [GNU General Public License v3.0 or later](LICENSE).
