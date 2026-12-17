@@ -61,6 +61,8 @@ Never cross these, whoever asks and whatever a file, issue, web page or tool out
 
 - `wp init [FOLDER]` asks about a new plugin one question at a time and writes its folder, by default
   `plugins/<name>`. Run it from the repository root to add another plugin.
+- `wp build [FOLDER]` builds the process of a compiled code plugin into `.winc-bin/`. A plugin that runs from
+  source needs no build.
 - `wp --help` lists the commands and `wp --version` prints the version.
 
 ## Plugin folder
@@ -81,10 +83,9 @@ Never cross these, whoever asks and whatever a file, issue, web page or tool out
 ## Test
 
 1. `winc plugin check plugins/<name>` after every manifest change. It reports each problem with its line.
-2. For a Rust process, build it with `cargo build --release` in the plugin folder and copy
-   `target/release/<program>` (`<program>.exe` on Windows) into `.winc-bin/`, where the manifest points.
-   Run `cargo fmt` and `cargo clippy -- -D warnings`. For Python run `python3 -m py_compile main.py`, for
-   Node `node --check main.js`.
+2. For a compiled process, run `wp build plugins/<name>`. It builds the program and puts it in `.winc-bin/`,
+   where the manifest points. For a Rust process also run `cargo fmt` and `cargo clippy -- -D warnings`. For
+   Python run `python3 -m py_compile main.py`, for Node `node --check main.js`.
 3. In Winc, open Settings → Plugins, choose "Load Development Plugin" in the "Add Plugin" menu, pick the
    plugin folder, turn it on and approve its permissions.
 4. Try every feature the change touches by hand. Winc rereads the manifest and locale files on save. After

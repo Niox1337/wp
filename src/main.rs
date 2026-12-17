@@ -1,10 +1,14 @@
 //! wp: a guided command-line tool for writing Winc plugins.
 
+mod args;
+mod build;
 mod development;
 mod init;
 mod plugin;
+mod project;
 mod style;
 mod template;
+mod winc;
 
 use std::process::ExitCode;
 
@@ -12,8 +16,12 @@ fn usage() -> String {
     format!(
         "{} a guided tool for writing Winc plugins\n\n\
          {}\n  wp <command>\n\n\
-         {}\n  init [FOLDER]   Ask about a new plugin step by step and write its folder\n\n\
-         {}\n  -h, --help      Show this help\n  -V, --version   Show the version\n",
+         {}\n  init [FOLDER]    Ask about a new plugin step by step and write its folder\n  \
+         build [FOLDER]   Build the process of a code plugin into .winc-bin\n\n\
+         {}\n  --json           Print one JSON object instead of text\n  \
+         --yes            Answer yes to every confirmation\n  \
+         --winc PATH      The Winc program to use\n  \
+         -h, --help       Show this help\n  -V, --version    Show the version\n",
         style::accent("wp"),
         style::bold("Usage"),
         style::bold("Commands"),
@@ -33,6 +41,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("init") => init::run(&args[1..]),
+        Some("build") => build::run(&args[1..]),
         Some(other) => {
             eprintln!("{} unknown command \"{other}\"\n", style::error("error:"));
             eprint!("{}", usage());

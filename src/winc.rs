@@ -1,0 +1,98 @@
+//! Finding the Winc program and running it.
+
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus};
+
+/// The Winc program to use: `flag`, then the `WINC` environment variable, then `winc` on the
+/// `PATH`, then the places the Winc installers put it.
+pub fn find(flag: Option<&Path>) -> Result<PathBuf, String> {
+    if let Some(path) = flag {
+        return existing(path, "--winc");
+    }
+    if let Some(path) = env::var_os("WINC").filter(|path| !path.is_empty()) {
+        return existing(Path::new(&path), "WINC");
+    }
+    on_path()
+        .or_else(installed)
+        .ok_or_else(|| "winc was not found, install Winc or pass --winc PATH".to_owned())
+}
+
+/// `path` when it is a file, otherwise an error that names where the path came from.
+fn existing(path: &Path, origin: &str) -> Result<PathBuf, String> {
+    if path.is_file() {
+        Ok(path.to_path_buf())
+    } else {
+        Err(format!(
+            "{origin} points to {}, which is not a file",
+            path.display()
+        ))
+    }
+}
+
+/// The first `winc` in the directories of the `PATH`. On Windows the launcher scripts in the
+/// installer's `bin` folder are `winc.cmd` and `winc`.
+fn on_path() -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) {
+        &["winc.exe", "winc.cmd"]
+    } else {
+        &["winc"]
+    };
+    env::split_paths(&env::var_os("PATH")?)
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|path| path.is_file())
+}
+
+/// The first Winc program in an install location of the current platform: the app bundle and
+/// the shell command link on macOS, the deb, rpm and Arch packages and the AppImage link on
+/// Linux, and the launcher of the NSIS and MSI installers on Windows.
+fn installed() -> Option<PathBuf> {
+    let home = env::var_os("HOME").map(PathBuf::from);
+    let mut places: Vec<PathBuf> = Vec::new();
+    if cfg!(target_os = "macos") {
+        const PROGRAM: &str = "winc.app/Contents/MacOS/winc";
+        places.push(Path::new("/Applications").join(PROGRAM));
+        places.extend(home.map(|home| home.join("Applications").join(PROGRAM)));
+        places.push(PathBuf::from("/usr/local/bin/winc"));
+    } else if cfg!(windows) {
+        const LAUNCHER: &str = "winc\\bin\\winc.cmd";
+        places.extend(
+            env::var_os("LOCALAPPDATA").map(|dir| Path::new(&dir).join("Programs").join(LAUNCHER)),
+        );
+        places.extend(env::var_os("ProgramFiles").map(|dir| Path::new(&dir).join(LAUNCHER)));
+    } else {
+        places.push(PathBuf::from("/usr/bin/winc"));
+        places.extend(home.map(|home| home.join(".local/bin/winc")));
+    }
+    places.into_iter().find(|path| path.is_file())
+}
+
+/// The version `winc --version` prints (`winc X.Y.Z`), or `None` when it cannot be run or the
+/// output is not a plain version.
+pub fn version(winc: &Path) -> Option<String> {
+    let output = Command::new(winc)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let version = text.split_whitespace().nth(1)?;
+    version
+        .split('.')
+        .all(|part| part.parse::<u32>().is_ok())
+        .then(|| version.to_owned())
+}
+
+/// Runs `winc plugin check` on `folder` and returns its exit status and its output, standard
+/// output followed by standard error.
+#[allow(dead_code)]
+pub fn check(winc: &Path, folder: &Path) -> Result<(ExitStatus, String), String> {
+    let output = Command::new(winc)
+        .args(["plugin", "check"])
+        .arg(folder)
+        .output()
+        .map_err(|error| format!("cannot run {}: {error}", winc.display()))?;
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    Ok((output.status, text))
+}

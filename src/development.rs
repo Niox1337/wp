@@ -167,11 +167,9 @@ pub fn try_steps(plugin: &Plugin, folder: &str) -> Vec<String> {
     if let Kind::Code(code) = &plugin.kind
         && code.runtime == Runtime::Rust
     {
-        let program = plugin.crate_name();
         steps.push(format!(
-            "Build the process with `cargo build --release --manifest-path {folder}/Cargo.toml` \
-             and copy `{folder}/target/release/{program}` (`{program}.exe` on Windows) into \
-             `{folder}/.winc-bin/`, where the manifest points."
+            "Build the process with `wp build {folder}`. It runs `cargo build --release` and puts \
+             the program in `{folder}/.winc-bin/`, where the manifest points."
         ));
     }
     steps.push(format!(
@@ -303,7 +301,7 @@ fn restart_note(plugin: &Plugin) -> String {
         Kind::Declarative(_) => String::new(),
         Kind::Code(code) => {
             let rebuild = if code.runtime == Runtime::Rust {
-                "rebuild it, copy it into `.winc-bin/` again, then "
+                "run `wp build` again, then "
             } else {
                 ""
             };

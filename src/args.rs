@@ -1,0 +1,116 @@
+//! Command line parsing: positionals, `--flag`, `--flag value` and `--flag=value`.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use serde_json::json;
+
+use crate::style;
+
+/// The flags every command accepts. The second field tells whether the flag takes a value.
+const GLOBAL: &[(&str, bool)] = &[("json", false), ("yes", false), ("winc", true)];
+
+/// What a command accepts.
+pub struct Spec {
+    /// The usage line shown after a mistake.
+    pub usage: &'static str,
+    /// The most positional arguments the command takes.
+    pub positionals: usize,
+    /// The flags of the command besides the global ones, with whether each takes a value.
+    pub flags: &'static [(&'static str, bool)],
+}
+
+/// The arguments of one command.
+pub struct Args {
+    pub positionals: Vec<String>,
+    flags: Vec<(String, Option<String>)>,
+}
+
+impl Args {
+    /// Whether `--name` was given.
+    pub fn flag(&self, name: &str) -> bool {
+        self.flags.iter().any(|(flag, _)| flag == name)
+    }
+
+    /// The value of the last `--name`.
+    pub fn value(&self, name: &str) -> Option<&str> {
+        self.flags
+            .iter()
+            .rev()
+            .find(|(flag, _)| flag == name)
+            .and_then(|(_, value)| value.as_deref())
+    }
+
+    /// The Winc program given with `--winc`.
+    pub fn winc(&self) -> Option<PathBuf> {
+        self.value("winc").map(PathBuf::from)
+    }
+
+    /// Reports `message` as the failure of the command: a JSON object on standard output with
+    /// `--json`, otherwise a line on standard error.
+    pub fn fail(&self, message: &str) -> ExitCode {
+        if self.flag("json") {
+            println!("{}", json!({ "error": message }));
+        } else {
+            eprintln!("{} {message}", style::error("error:"));
+        }
+        ExitCode::FAILURE
+    }
+}
+
+/// Parses the arguments after the command name. A mistake is printed with the usage line and
+/// ends in the exit code 2.
+pub fn parse(spec: &Spec, args: &[String]) -> Result<Args, ExitCode> {
+    read(spec, args).map_err(|message| {
+        eprintln!(
+            "{} {message}\n\n{} {}",
+            style::error("error:"),
+            style::bold("usage:"),
+            spec.usage
+        );
+        ExitCode::from(2)
+    })
+}
+
+fn read(spec: &Spec, args: &[String]) -> Result<Args, String> {
+    let mut parsed = Args {
+        positionals: Vec::new(),
+        flags: Vec::new(),
+    };
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let Some(flag) = arg.strip_prefix("--").filter(|flag| !flag.is_empty()) else {
+            if arg.len() > 1 && arg.starts_with('-') {
+                return Err(format!("unknown flag \"{arg}\""));
+            }
+            parsed.positionals.push(arg.clone());
+            continue;
+        };
+        let (name, inline) = match flag.split_once('=') {
+            Some((name, value)) => (name, Some(value.to_owned())),
+            None => (flag, None),
+        };
+        let Some(&(_, takes_value)) = GLOBAL
+            .iter()
+            .chain(spec.flags)
+            .find(|(known, _)| *known == name)
+        else {
+            return Err(format!("unknown flag \"--{name}\""));
+        };
+        let value = match (takes_value, inline) {
+            (true, Some(value)) => Some(value),
+            (true, None) => Some(
+                rest.next()
+                    .ok_or_else(|| format!("--{name} needs a value"))?
+                    .clone(),
+            ),
+            (false, None) => None,
+            (false, Some(_)) => return Err(format!("--{name} takes no value")),
+        };
+        parsed.flags.push((name.to_owned(), value));
+    }
+    match parsed.positionals.get(spec.positionals) {
+        Some(extra) => Err(format!("unexpected argument \"{extra}\"")),
+        None => Ok(parsed),
+    }
+}

@@ -7,12 +7,14 @@ use std::process::ExitCode;
 use inquire::validator::Validation;
 use inquire::{Confirm, InquireError, MultiSelect, Select, Text};
 
+use crate::args::{self, Spec};
 use crate::development::{DOCS, try_steps};
 use crate::plugin::{
     Bar, Code, Command, Declarative, FileType, Kind, License, Page, Plugin, Runtime, Tool,
     default_name, plain_program, registry_id, valid_id,
 };
-use crate::style;
+use crate::project::repository_root;
+use crate::{style, winc};
 
 /// The Winc versions a plugin supports when `winc --version` is unavailable. Code plugins need a
 /// Winc with the code plugin protocol.
@@ -21,19 +23,22 @@ const CODE_WINC: &str = ">=0.3.602";
 
 type Answer<T> = Result<T, InquireError>;
 
-/// Runs the wizard. `args` are the arguments after `init`: at most one folder.
+const SPEC: Spec = Spec {
+    usage: "wp init [FOLDER]",
+    positionals: 1,
+    flags: &[],
+};
+
+/// Runs the wizard. `args` are the arguments after `init`.
 pub fn run(args: &[String]) -> ExitCode {
-    let folder = match args {
-        [] => None,
-        [folder] if !folder.starts_with('-') => Some(PathBuf::from(folder)),
-        _ => {
-            eprintln!("{} usage: wp init [FOLDER]", style::error("error:"));
-            return ExitCode::from(2);
-        }
+    let args = match args::parse(&SPEC, args) {
+        Ok(args) => args,
+        Err(code) => return code,
     };
+    let folder = args.positionals.first().map(PathBuf::from);
     inquire::set_global_render_config(style::theme());
     banner();
-    let plan = match ask(folder) {
+    let plan = match ask(folder, args.winc().as_deref()) {
         Ok(Some(plan)) => plan,
         Ok(None) | Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => {
             println!("\n{}", style::dim("Cancelled. Nothing was written."));
@@ -108,7 +113,7 @@ fn banner() {
 }
 
 /// Asks every question. Returns `None` when the author declines the final confirmation.
-fn ask(folder: Option<PathBuf>) -> Answer<Option<Plan>> {
+fn ask(folder: Option<PathBuf>, winc_flag: Option<&Path>) -> Answer<Option<Plan>> {
     style::section(
         "Kind",
         "A declarative plugin is only a manifest: Winc reads it and runs the programs it names.\n\
@@ -225,7 +230,7 @@ fn ask(folder: Option<PathBuf>) -> Answer<Option<Plan>> {
         return Err(InquireError::Custom(problem.into()));
     }
 
-    let (winc, detected) = winc_range(code);
+    let (winc, detected) = winc_range(code, winc_flag);
     let plugin = Plugin {
         id,
         name,
@@ -673,22 +678,12 @@ fn folder_problem(folder: &Path) -> Option<String> {
     }
 }
 
-/// The supported Winc versions: from the installed `winc` when there is one. The second value
-/// tells whether it came from `winc --version`.
-fn winc_range(code: bool) -> (String, bool) {
-    let installed = std::process::Command::new("winc")
-        .arg("--version")
-        .output()
+/// The supported Winc versions: from the Winc program found by [`winc::find`] when there is
+/// one. The second value tells whether it came from `winc --version`.
+fn winc_range(code: bool, flag: Option<&Path>) -> (String, bool) {
+    let installed = winc::find(flag)
         .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| {
-            let text = String::from_utf8_lossy(&output.stdout).into_owned();
-            let version = text.split_whitespace().nth(1)?.to_owned();
-            version
-                .split('.')
-                .all(|part| part.parse::<u32>().is_ok())
-                .then_some(version)
-        });
+        .and_then(|program| winc::version(&program));
     match installed {
         Some(version) => (format!(">={version}"), true),
         None if code => (CODE_WINC.to_owned(), false),
@@ -715,7 +710,7 @@ fn summary(plugin: &Plugin, folder: &Path, agent: Agent, detected: bool) {
     let source = if detected {
         "from winc --version"
     } else {
-        "winc was not found on the PATH"
+        "winc was not found"
     };
     row(
         "winc",
@@ -762,20 +757,6 @@ fn write(plan: &Plan) -> std::io::Result<Vec<PathBuf>> {
         }
     }
     Ok(kept)
-}
-
-/// The repository root: the folder above `plugins/` when the plugin is in one, otherwise the
-/// plugin folder.
-fn repository_root(folder: &Path) -> PathBuf {
-    match folder.parent() {
-        Some(parent) if parent.file_name().is_some_and(|name| name == "plugins") => {
-            match parent.parent() {
-                Some(root) if !root.as_os_str().is_empty() => root.to_path_buf(),
-                _ => PathBuf::new(),
-            }
-        }
-        _ => folder.to_path_buf(),
-    }
 }
 
 /// Prints the files written and the steps to try the plugin.
