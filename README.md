@@ -74,4 +74,6 @@ for plugins with that feature, and `{{name}}` is replaced with the plugin name a
 
 ## License
 
-wp is licensed under the [GNU General Public License v3.0 or later](LICENSE).
+wp is licensed under the [GNU General Public License v3.0 or later](LICENSE), with an
+[exception](EXCEPTION.md): the files wp writes into your plugin or repository are yours to license as
+you choose.
