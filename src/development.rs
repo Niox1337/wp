@@ -95,45 +95,67 @@ fn files(plugin: &Plugin) -> Vec<(String, String)> {
     files
 }
 
-/// How to share the plugin: Winc Registry for a declarative plugin, then a ZIP or Git URL.
+/// How to share the plugin: Winc Registry, then a ZIP or a Git URL.
 fn publish(plugin: &Plugin, directory: &str) -> String {
-    let mut text = String::new();
-    match plugin.kind {
-        Kind::Declarative(_) => text.push_str(&format!(
-            "Winc Registry lists plugins for everyone to install from Winc.\n\n\
-             1. Keep this folder at `plugins/{directory}` in a public GitHub repository and \
-             commit it to the default branch.\n\
-             2. In a fork of [DEEIX-AI/winc-registry](https://github.com/DEEIX-AI/winc-registry), \
-             add `plugins/{id}.toml` with the repository, its numeric ids, the folder, the \
-             version and the full commit SHA:\n\n\
-             \x20  ```toml\n\
-             \x20  repository = \"OWNER/REPO\"\n\
-             \x20  owner_id = 67890\n\
-             \x20  repository_id = 12345\n\
-             \x20  path = \"plugins/{directory}\"\n\
-             \x20  version = \"0.1.0\"\n\
-             \x20  commit = \"0123456789abcdef0123456789abcdef01234567\"\n\
+    let mut text = String::from(
+        "Winc Registry lists plugins for everyone to install from Winc. It installs this folder \
+         as it is.\n\n",
+    );
+    let rust = matches!(&plugin.kind, Kind::Code(code) if code.runtime == Runtime::Rust);
+    if rust {
+        text.push_str(&format!(
+            "Users get the process as a prebuilt program, so publish it first:\n\n\
+             1. Build `{program}` for each platform you support. Put each build at the root of a \
+             ZIP archive, keeping the executable bit on macOS and Linux, and upload the archives \
+             to a GitHub release.\n\
+             2. Add `binaries` to `main` in `plugin.json`, one entry per archive with its \
+             address, SHA-256 and size in bytes. The keys are `macos-arm64`, `macos-x64`, \
+             `linux-arm64`, `linux-x64`, `windows-arm64` and `windows-x64`, and `main.platforms` \
+             lists their systems:\n\n\
+             \x20  ```json\n\
+             \x20  \"binaries\": {{\n\
+             \x20    \"macos-arm64\": {{\n\
+             \x20      \"url\": \"https://github.com/OWNER/REPO/releases/download/TAG/{directory}-macos-arm64.zip\",\n\
+             \x20      \"sha256\": \"<64 lowercase hex digits>\",\n\
+             \x20      \"size\": 1234567\n\
+             \x20    }}\n\
+             \x20  }}\n\
              \x20  ```\n\n\
-             \x20  `gh api repos/OWNER/REPO --jq '{{repository: .full_name, owner_id: \
-             .owner.id, repository_id: .id}}'` prints the first three values.\n\
-             3. Open a pull request with only that file. Describe the commands, permissions \
-             and tools the plugin needs. Maintainers review it before it is listed.\n\n\
-             For an update, raise `version` in `plugin.json`, add a heading to `CHANGELOG.md`, \
-             commit, and open a pull request that changes `version` and `commit` in the \
-             registration.\n\n\
-             Without the registry:\n\n",
-            id = plugin.id
-        )),
-        Kind::Code(_) => text.push_str(
-            "Winc Registry does not list code plugins yet. Share the plugin in either of these \
-             ways:\n\n",
-        ),
+             Then register the plugin:\n\n",
+            program = plugin.crate_name()
+        ));
     }
     text.push_str(&format!(
-        "- `winc plugin pack` checks the folder and writes `{id}-0.1.0.zip`, which anyone can \
+        "1. Keep this folder at `plugins/{directory}` in a public GitHub repository and commit \
+         it to the default branch.\n\
+         2. In a fork of [DEEIX-AI/winc-registry](https://github.com/DEEIX-AI/winc-registry), \
+         add `plugins/{id}.toml` with the repository, its numeric ids, the folder, the version \
+         and the full commit SHA:\n\n\
+         \x20  ```toml\n\
+         \x20  repository = \"OWNER/REPO\"\n\
+         \x20  owner_id = 67890\n\
+         \x20  repository_id = 12345\n\
+         \x20  path = \"plugins/{directory}\"\n\
+         \x20  version = \"0.1.0\"\n\
+         \x20  commit = \"0123456789abcdef0123456789abcdef01234567\"\n\
+         \x20  ```\n\n\
+         \x20  `gh api repos/OWNER/REPO --jq '{{repository: .full_name, owner_id: .owner.id, \
+         repository_id: .id}}'` prints the first three values.\n\
+         3. Open a pull request with only that file. Describe the commands, permissions and \
+         tools the plugin needs. Maintainers review it before it is listed.\n\n\
+         For an update, raise `version` in `plugin.json`, add a heading to `CHANGELOG.md`, \
+         {binaries}commit, and open a pull request that changes `version` and `commit` in the \
+         registration.\n\n\
+         Without the registry:\n\n\
+         - `winc plugin pack` checks the folder and writes `{id}-0.1.0.zip`, which anyone can \
          install with \"Choose ZIP Archive\" in the \"Add Plugin\" menu.\n\
          - Users of a Git repository install it with \"Install from Git URL\".\n",
-        id = plugin.id
+        id = plugin.id,
+        binaries = if rust {
+            "publish new archives and point `main.binaries` at them when the program changes, "
+        } else {
+            ""
+        }
     ));
     text
 }
@@ -145,8 +167,11 @@ pub fn try_steps(plugin: &Plugin, folder: &str) -> Vec<String> {
     if let Kind::Code(code) = &plugin.kind
         && code.runtime == Runtime::Rust
     {
+        let program = plugin.crate_name();
         steps.push(format!(
-            "Build the process: `cargo build --release --manifest-path {folder}/Cargo.toml`."
+            "Build the process with `cargo build --release --manifest-path {folder}/Cargo.toml` \
+             and copy `{folder}/target/release/{program}` (`{program}.exe` on Windows) into \
+             `{folder}/.winc-bin/`, where the manifest points."
         ));
     }
     steps.push(format!(
@@ -278,7 +303,7 @@ fn restart_note(plugin: &Plugin) -> String {
         Kind::Declarative(_) => String::new(),
         Kind::Code(code) => {
             let rebuild = if code.runtime == Runtime::Rust {
-                "rebuild it, then "
+                "rebuild it, copy it into `.winc-bin/` again, then "
             } else {
                 ""
             };

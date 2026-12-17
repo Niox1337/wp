@@ -84,8 +84,7 @@ fn ask(folder: Option<PathBuf>) -> Answer<Option<Plan>> {
     style::section(
         "Kind",
         "A declarative plugin is only a manifest: Winc reads it and runs the programs it names.\n\
-         A code plugin also has a process you write, which can draw pages and react to edits.\n\
-         Winc Registry lists declarative plugins only for now.",
+         A code plugin also has a process you write, which can draw pages and react to edits.",
     );
     let code = select(
         "What kind of plugin is it?",

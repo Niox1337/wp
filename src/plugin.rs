@@ -141,12 +141,13 @@ impl Runtime {
         }
     }
 
-    /// The program the user needs on the `PATH`, as shown in the overview.
-    fn requirement(self) -> &'static str {
+    /// The program the user needs on the `PATH`, as shown in the README. A Rust process needs
+    /// none because Winc downloads it from `main.binaries`.
+    fn requirement(self) -> Option<&'static str> {
         match self {
-            Self::Python => "Python 3 (`python3`)",
-            Self::Node => "Node.js (`node`)",
-            Self::Rust => "the Rust toolchain to build the program",
+            Self::Python => Some("Python 3 (`python3`)"),
+            Self::Node => Some("Node.js (`node`)"),
+            Self::Rust => None,
         }
     }
 }
@@ -404,13 +405,18 @@ impl Plugin {
         if !self.description.is_empty() {
             text.push_str(&format!("{}\n\n", self.description));
         }
-        let requirements = match &self.kind {
+        let requirements: Vec<String> = match &self.kind {
             Kind::Declarative(declarative) => declarative
                 .programs()
                 .iter()
                 .map(|program| format!("`{program}` on the `PATH`"))
                 .collect(),
-            Kind::Code(code) => vec![code.runtime.requirement().to_owned()],
+            Kind::Code(code) => code
+                .runtime
+                .requirement()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
         };
         if !requirements.is_empty() {
             text.push_str("## Requirements\n\n");
@@ -562,8 +568,8 @@ impl Code {
                 "kind": "process", "command": "node", "args": ["${plugin:dir}/main.js"]
             })],
             Runtime::Rust => vec![
-                json!({ "kind": "process", "command": format!("${{plugin:dir}}/target/release/{program}") }),
-                json!({ "kind": "process", "command": format!("${{plugin:dir}}/target/release/{program}.exe") }),
+                json!({ "kind": "process", "command": format!("${{plugin:dir}}/.winc-bin/{program}") }),
+                json!({ "kind": "process", "command": format!("${{plugin:dir}}/.winc-bin/{program}.exe") }),
             ],
         };
         if self.needs_file() {
@@ -582,11 +588,14 @@ impl Code {
             Runtime::Python => json!("python3 ${plugin:dir}/main.py"),
             Runtime::Node => json!("node ${plugin:dir}/main.js"),
             Runtime::Rust => {
-                let unix = format!("${{plugin:dir}}/target/release/{program}");
+                let unix = format!("${{plugin:dir}}/.winc-bin/{program}");
                 json!({ "macos": unix, "linux": unix, "windows": format!("{unix}.exe") })
             }
         };
         main.insert("command".into(), command);
+        if self.runtime == Runtime::Rust {
+            main.insert("platforms".into(), json!(["macos", "linux", "windows"]));
+        }
         if !self.documents.is_empty() {
             main.insert("documents".into(), json!(self.documents));
         }

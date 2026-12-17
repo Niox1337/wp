@@ -28,7 +28,7 @@ The wizard starts with the kind of plugin and follows the branches:
 
 It then asks for a license and the folder, which defaults to `plugins/<name>`, the layout
 [Winc Registry](https://github.com/DEEIX-AI/winc-registry) expects. wp writes a folder that Winc loads as
-it is and that the registry accepts for declarative plugins:
+it is and that the registry accepts:
 
 | File | Purpose |
 | ---- | ------- |
@@ -43,8 +43,8 @@ it is and that the registry accepts for declarative plugins:
 
 The `winc` version range comes from `winc --version` when Winc is on the `PATH`. Otherwise it is
 `>=0.3.601` for declarative plugins and `>=0.3.602`, the first release with the code plugin protocol,
-for code plugins. Winc Registry lists declarative plugins only for now, so code plugins are shared as a
-ZIP or a Git URL.
+for code plugins. A Rust process lives in `.winc-bin/`, where Winc puts the
+prebuilt program it downloads from `main.binaries`, and `DEVELOPMENT.md` explains how to publish it.
 
 The process templates depend on nothing beyond the language itself, and `serde_json` for Rust. They show
 the protocol plainly: framing, requests, notifications and answers.
