@@ -1,0 +1,24 @@
+{
+  "name": "winc-wp",
+  "version": "0.0.0",
+  "description": "A guided command-line tool for writing Winc plugins",
+  "bin": {
+    "wp": "bin/wp.js"
+  },
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE",
+    "EXCEPTION.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Niox1337/wp.git"
+  },
+  "homepage": "https://github.com/Niox1337/wp",
+  "license": "GPL-3.0-or-later",
+  "optionalDependencies": {}
+}
