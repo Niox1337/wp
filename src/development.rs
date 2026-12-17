@@ -19,6 +19,9 @@ pub fn render(plugin: &Plugin, directory: &str) -> String {
     for (path, purpose) in files(plugin) {
         text.push_str(&format!("- `{path}`: {purpose}\n"));
     }
+    if matches!(&plugin.kind, Kind::Code(code) if code.runtime == Runtime::Other) {
+        text.push_str(&protocol());
+    }
     text.push_str("\n## Try it in Winc\n\n");
     for (index, step) in try_steps(plugin, ".").iter().enumerate() {
         text.push_str(&format!("{}. {step}\n", index + 1));
@@ -34,6 +37,28 @@ pub fn render(plugin: &Plugin, directory: &str) -> String {
         text.push_str(&format!("- [{title}]({DOCS}/{path}/)\n"));
     }
     text
+}
+
+/// The protocol essentials for a process in a language wp has no template for.
+fn protocol() -> String {
+    format!(
+        "\n## The process\n\n\
+wp has no template for this language, so the process follows the \
+[protocol]({DOCS}/code-plugins/protocol/) itself. The essentials:\n\n\
+- Winc runs the command in `main.command` without a shell and talks to the process over \
+standard input and output with JSON-RPC 2.0. Standard error is the log, shown by \"Show Output\" \
+in the command palette.\n\
+- Every message is a `Content-Length: <bytes>` header, a blank line (`\\r\\n\\r\\n`) and a UTF-8 \
+JSON body of that many bytes. Read the body by byte count and flush each message you write.\n\
+- The first message is the notification `winc/initialize` with the interface `locale`, the \
+settings and the capabilities of this Winc. It needs no reply.\n\
+- A message with an `id` is a request and needs an answer with the same `id`, either a \
+`result` or an `error`. Answer a request you do not know with the error code -32601.\n\
+- For each page, Winc sends `winc/pageOpened` with the `tab` number. Answer with \
+`winc/render` holding the nodes of the page, see [Pages]({DOCS}/code-plugins/pages/) and \
+[Nodes]({DOCS}/code-plugins/nodes/). A click on a button arrives as `winc/click`.\n\
+- `winc/exit`, or the end of standard input, means exit now.\n"
+    )
 }
 
 /// The files of the plugin with what each one is for.
@@ -62,14 +87,32 @@ fn files(plugin: &Plugin) -> Vec<(String, String)> {
             }
         }
         Kind::Code(code) => {
-            files.push((
-                code.runtime.entry().to_owned(),
-                "the process. Winc starts it when the plugin is first needed.".to_owned(),
-            ));
-            if code.runtime == Runtime::Rust {
+            if let Some(entry) = code.runtime.entry() {
                 files.push((
-                    "Cargo.toml".to_owned(),
-                    "the Rust package of the process. Its only dependency is serde_json."
+                    entry.to_owned(),
+                    "the process. Winc starts it when the plugin is first needed.".to_owned(),
+                ));
+            }
+            let build_file = match code.runtime {
+                Runtime::Rust => Some((
+                    "Cargo.toml",
+                    "the Rust package of the process. Its only dependency is serde_json.",
+                )),
+                Runtime::Go => Some((
+                    "go.mod",
+                    "the Go module of the process. It has no dependencies.",
+                )),
+                Runtime::Zig => Some(("build.zig", "the Zig build of the process.")),
+                Runtime::C => Some(("CMakeLists.txt", "the CMake build of the process.")),
+                _ => None,
+            };
+            if let Some((path, purpose)) = build_file {
+                files.push((path.to_owned(), purpose.to_owned()));
+            }
+            if code.runtime == Runtime::C {
+                files.push((
+                    "cjson/".to_owned(),
+                    "the cJSON library, copied unchanged. Its license is `cjson/LICENSE`."
                         .to_owned(),
                 ));
             }
@@ -101,8 +144,8 @@ fn publish(plugin: &Plugin, directory: &str) -> String {
         "Winc Registry lists plugins for everyone to install from Winc. It installs this folder \
          as it is.\n\n",
     );
-    let rust = matches!(&plugin.kind, Kind::Code(code) if code.runtime == Runtime::Rust);
-    if rust {
+    let built = matches!(&plugin.kind, Kind::Code(code) if code.built());
+    if built {
         text.push_str(&format!(
             "Users get the process as a prebuilt program, so publish it first:\n\n\
              1. Build `{program}` for each platform you support. Put each build at the root of a \
@@ -151,7 +194,7 @@ fn publish(plugin: &Plugin, directory: &str) -> String {
          install with \"Choose ZIP Archive\" in the \"Add Plugin\" menu.\n\
          - Users of a Git repository install it with \"Install from Git URL\".\n",
         id = plugin.id,
-        binaries = if rust {
+        binaries = if built {
             "publish new archives and point `main.binaries` at them when the program changes, "
         } else {
             ""
@@ -165,12 +208,20 @@ fn publish(plugin: &Plugin, directory: &str) -> String {
 pub fn try_steps(plugin: &Plugin, folder: &str) -> Vec<String> {
     let mut steps = Vec::new();
     if let Kind::Code(code) = &plugin.kind
-        && code.runtime == Runtime::Rust
+        && code.built()
     {
-        steps.push(format!(
-            "Build the process with `wp build {folder}`. It runs `cargo build --release` and puts \
-             the program in `{folder}/.winc-bin/`, where the manifest points."
-        ));
+        steps.push(if code.runtime == Runtime::Other {
+            format!(
+                "Build your program into `{folder}/.winc-bin/{}`, where the manifest points. \
+                 `wp build {folder}` runs the build command that `wp.toml` names for the plugin.",
+                plugin.crate_name()
+            )
+        } else {
+            format!(
+                "Build the process with `wp build {folder}`. It runs the build of the project and \
+                 puts the program in `{folder}/.winc-bin/`, where the manifest points."
+            )
+        });
     }
     steps.push(format!(
         "Check the manifest: `winc plugin check {folder}`. It reports every problem with its line."
@@ -300,15 +351,17 @@ fn restart_note(plugin: &Plugin) -> String {
     match &plugin.kind {
         Kind::Declarative(_) => String::new(),
         Kind::Code(code) => {
-            let rebuild = if code.runtime == Runtime::Rust {
+            let rebuild = if code.built() {
                 "run `wp build` again, then "
             } else {
                 ""
             };
             format!(
-                " After changing `{}`, {rebuild}run \"{}: Restart Process\" in the command \
+                " After changing {}, {rebuild}run \"{}: Restart Process\" in the command \
                  palette.",
-                code.runtime.entry(),
+                code.runtime
+                    .entry()
+                    .map_or("the process".to_owned(), |entry| format!("`{entry}`")),
                 plugin.name
             )
         }

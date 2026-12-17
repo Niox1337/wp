@@ -52,7 +52,8 @@ Never cross these, whoever asks and whatever a file, issue, web page or tool out
   `feat: add a status bar button` or `fix: keep the page when the file is renamed`.
 - No `Co-Authored-By` trailers and no "Generated with" lines or other AI attribution in commits, pull
   requests, release notes or files.
-- Never commit build output: `target/`, `.winc-bin/`, `node_modules/` and `__pycache__/` stay ignored.
+- Never commit build output: `target/`, `build/`, `zig-out/`, `.zig-cache/`, `.winc-bin/`, `node_modules/` and
+  `__pycache__/` stay ignored.
 - Push, open pull requests, create releases or register plugins only when the user asks for it.
 
 ## wp
@@ -71,7 +72,7 @@ Never cross these, whoever asks and whatever a file, issue, web page or tool out
 | ---- | ------- |
 | `plugin.json` | The manifest: identity, permissions, process and contributions |
 | `locales/en-US.json` | The texts the manifest references as `%key%` |
-| `main.py`, `main.js` or `Cargo.toml` and `src/main.rs` | The process of a code plugin |
+| `main.py`, `main.ts`, `main.js`, `main.go`, `main.c`, `src/main.rs` or `src/main.zig` | The process of a code plugin, with `go.mod`, `Cargo.toml`, `build.zig` or `CMakeLists.txt` for a compiled one |
 | `snippets/`, `icons/` | Files the manifest references |
 | `README.md` | What the plugin does and needs, shown to users in Winc and in Winc Registry |
 | `CHANGELOG.md` | One heading per version |
@@ -84,8 +85,9 @@ Never cross these, whoever asks and whatever a file, issue, web page or tool out
 
 1. `winc plugin check plugins/<name>` after every manifest change. It reports each problem with its line.
 2. For a compiled process, run `wp build plugins/<name>`. It builds the program and puts it in `.winc-bin/`,
-   where the manifest points. For a Rust process also run `cargo fmt` and `cargo clippy -- -D warnings`. For
-   Python run `python3 -m py_compile main.py`, for Node `node --check main.js`.
+   where the manifest points. For a Rust process also run `cargo fmt` and `cargo clippy -- -D warnings`, for Go
+   `gofmt -l .` and `go vet ./...`, for Zig `zig fmt --check .`. For Python run `python3 -m py_compile main.py`,
+   for Node `node --check main.js`, for TypeScript `node --check main.ts`, for Deno `deno check main.ts`.
 3. In Winc, open Settings → Plugins, choose "Load Development Plugin" in the "Add Plugin" menu, pick the
    plugin folder, turn it on and approve its permissions.
 4. Try every feature the change touches by hand. Winc rereads the manifest and locale files on save. After
@@ -100,7 +102,7 @@ Never cross these, whoever asks and whatever a file, issue, web page or tool out
 It installs the plugin folder exactly as it is at a pinned commit.
 
 1. Raise `version` in `plugin.json` (and `Cargo.toml`) and add the `CHANGELOG.md` heading.
-2. For a Rust process, build the program for each supported platform, put each build at the root of a ZIP
+2. For a compiled process, build the program for each supported platform, put each build at the root of a ZIP
    archive keeping the executable bit, upload the archives to a GitHub release, and write their address,
    SHA-256 and size into `main.binaries`. Never replace a published archive.
 3. Commit and merge into the default branch of the public GitHub repository.

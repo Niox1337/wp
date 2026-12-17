@@ -1,6 +1,10 @@
 //! The plugin an author describes in `wp init`, and the files that make it up.
 
+mod runtime;
+
 use serde_json::{Map, Value, json};
+
+pub use runtime::Runtime;
 
 /// The address of the manifest schema, which editors use for completion and checks.
 pub const SCHEMA_URL: &str = "https://winc.si/schema/plugin.schema.json";
@@ -83,6 +87,9 @@ pub struct FileType {
 /// The process and the capabilities of a code plugin.
 pub struct Code {
     pub runtime: Runtime,
+    /// The words of the command line that starts a process in another language. Empty for the
+    /// other languages and for a program built into `.winc-bin`.
+    pub command: Vec<String>,
     pub page: Option<Page>,
     /// A keyboard shortcut that sends the action `hello` to the process.
     pub key: Option<String>,
@@ -94,14 +101,6 @@ pub struct Code {
     pub file: bool,
     /// Whether the process may change documents through the editor.
     pub edit: bool,
-}
-
-/// The language the process is written in.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Runtime {
-    Python,
-    Node,
-    Rust,
 }
 
 /// Where the process shows its page.
@@ -127,27 +126,6 @@ impl Bar {
             Self::Toolbar => "toolbar",
             Self::Tabs => "tabBar",
             Self::Status => "statusBar",
-        }
-    }
-}
-
-impl Runtime {
-    /// The entry file the author edits, relative to the plugin folder.
-    pub fn entry(self) -> &'static str {
-        match self {
-            Self::Python => "main.py",
-            Self::Node => "main.js",
-            Self::Rust => "src/main.rs",
-        }
-    }
-
-    /// The program the user needs on the `PATH`, as shown in the README. A Rust process needs
-    /// none because Winc downloads it from `main.binaries`.
-    fn requirement(self) -> Option<&'static str> {
-        match self {
-            Self::Python => Some("Python 3 (`python3`)"),
-            Self::Node => Some("Node.js (`node`)"),
-            Self::Rust => None,
         }
     }
 }
@@ -361,42 +339,18 @@ impl Plugin {
         let name = serde_json::to_string(&self.name).unwrap_or_default();
         let vars = [("name", name.as_str()), ("crate", &self.crate_name())];
         let features = code.features();
-        let expand = |template: &str| crate::template::expand(template, &features, &vars);
-        let mut files = Vec::new();
-        match code.runtime {
-            Runtime::Python => {
-                files.push((
-                    "main.py".to_owned(),
-                    expand(include_str!("../templates/main.py")),
-                ));
-                files.push((
-                    ".gitignore".to_owned(),
-                    "__pycache__/\n.winc-bin/\n".to_owned(),
-                ));
-            }
-            Runtime::Node => {
-                files.push((
-                    "main.js".to_owned(),
-                    expand(include_str!("../templates/main.js")),
-                ));
-                files.push((
-                    ".gitignore".to_owned(),
-                    "node_modules/\n.winc-bin/\n".to_owned(),
-                ));
-            }
-            Runtime::Rust => {
-                files.push((
-                    "Cargo.toml".to_owned(),
-                    expand(include_str!("../templates/Cargo.toml.in")),
-                ));
-                files.push((
-                    "src/main.rs".to_owned(),
-                    expand(include_str!("../templates/main.rs")),
-                ));
-                files.push((".gitignore".to_owned(), "target/\n.winc-bin/\n".to_owned()));
-            }
-        }
-        files
+        code.runtime
+            .files()
+            .into_iter()
+            .map(|file| {
+                let text = if file.template {
+                    crate::template::expand(file.text, &features, &vars)
+                } else {
+                    file.text.to_owned()
+                };
+                (file.path.to_owned(), text)
+            })
+            .collect()
     }
 
     /// `README.md`, which Winc and Winc Registry show to users of the plugin.
@@ -411,12 +365,7 @@ impl Plugin {
                 .iter()
                 .map(|program| format!("`{program}` on the `PATH`"))
                 .collect(),
-            Kind::Code(code) => code
-                .runtime
-                .requirement()
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
+            Kind::Code(code) => code.requirements(),
         };
         if !requirements.is_empty() {
             text.push_str("## Requirements\n\n");
@@ -424,6 +373,12 @@ impl Plugin {
                 text.push_str(&format!("- {requirement}\n"));
             }
             text.push('\n');
+        }
+        if matches!(&self.kind, Kind::Code(code) if code.runtime == Runtime::C) {
+            text.push_str(
+                "## Third-party code\n\n[cJSON](https://github.com/DaveGamble/cJSON) is included \
+                 in `cjson/` under its MIT license.\n\n",
+            );
         }
         text.push_str("## Platforms\n\nmacOS, Linux and Windows\n");
         text
@@ -558,16 +513,49 @@ impl Code {
         self.file || !self.documents.is_empty() || matches!(self.page, Some(Page::Preview(_)))
     }
 
+    /// The words of the command line that starts a process that runs from source. Empty when the
+    /// process is a program built into `.winc-bin`.
+    pub fn words(&self) -> Vec<String> {
+        if !self.command.is_empty() {
+            return self.command.clone();
+        }
+        (self.runtime.source_command().into_iter())
+            .flat_map(str::split_whitespace)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Whether the process is a program built into `.winc-bin`.
+    pub fn built(&self) -> bool {
+        self.words().is_empty()
+    }
+
+    /// What the user needs on the machine, for the README.
+    fn requirements(&self) -> Vec<String> {
+        if self.runtime != Runtime::Other {
+            return self
+                .runtime
+                .requirement()
+                .map(str::to_owned)
+                .into_iter()
+                .collect();
+        }
+        (self.command.first())
+            .filter(|program| plain_program(program))
+            .map(|program| format!("`{program}` on the `PATH`"))
+            .into_iter()
+            .collect()
+    }
+
     /// The process permissions that cover `main`, then `file` and `edit`.
     fn permissions(&self, program: &str) -> Vec<Value> {
-        let mut permissions = match self.runtime {
-            Runtime::Python => vec![json!({
-                "kind": "process", "command": "python3", "args": ["${plugin:dir}/main.py"]
-            })],
-            Runtime::Node => vec![json!({
-                "kind": "process", "command": "node", "args": ["${plugin:dir}/main.js"]
-            })],
-            Runtime::Rust => vec![
+        let words = self.words();
+        let mut permissions = match words.split_first() {
+            Some((command, [])) => vec![json!({ "kind": "process", "command": command })],
+            Some((command, args)) => {
+                vec![json!({ "kind": "process", "command": command, "args": args })]
+            }
+            None => vec![
                 json!({ "kind": "process", "command": format!("${{plugin:dir}}/.winc-bin/{program}") }),
                 json!({ "kind": "process", "command": format!("${{plugin:dir}}/.winc-bin/{program}.exe") }),
             ],
@@ -584,16 +572,14 @@ impl Code {
     /// The `main` object that tells Winc how to start the process.
     fn main(&self, program: &str) -> Value {
         let mut main = Map::new();
-        let command = match self.runtime {
-            Runtime::Python => json!("python3 ${plugin:dir}/main.py"),
-            Runtime::Node => json!("node ${plugin:dir}/main.js"),
-            Runtime::Rust => {
-                let unix = format!("${{plugin:dir}}/.winc-bin/{program}");
-                json!({ "macos": unix, "linux": unix, "windows": format!("{unix}.exe") })
-            }
+        let command = if self.built() {
+            let unix = format!("${{plugin:dir}}/.winc-bin/{program}");
+            json!({ "macos": unix, "linux": unix, "windows": format!("{unix}.exe") })
+        } else {
+            json!(self.words().join(" "))
         };
         main.insert("command".into(), command);
-        if self.runtime == Runtime::Rust {
+        if self.built() {
             main.insert("platforms".into(), json!(["macos", "linux", "windows"]));
         }
         if !self.documents.is_empty() {
