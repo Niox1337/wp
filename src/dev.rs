@@ -1,0 +1,574 @@
+//! `wp dev`: opens a separate Winc with the plugin loaded for manual testing.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitCode, Stdio};
+use std::thread;
+use std::time::{Duration, SystemTime};
+
+use serde_json::{Map, Value, json};
+
+use crate::args::{self, Args, Spec};
+use crate::build::{self, shown};
+use crate::project::{Kind, Project};
+use crate::{style, winc};
+
+const SPEC: Spec = Spec {
+    usage: "wp dev [FOLDER] [--fresh] [--approve] [--watch]",
+    positionals: 1,
+    flags: &[("fresh", false), ("approve", false), ("watch", false)],
+};
+
+/// How often `--watch` looks at the plugin folder.
+const POLL: Duration = Duration::from_millis(500);
+
+/// Folders `--watch` does not look into.
+const SKIPPED: [&str; 6] = [
+    ".winc-bin",
+    "target",
+    "node_modules",
+    ".git",
+    ".wp",
+    "__pycache__",
+];
+
+/// The extension of the sample file for common languages.
+const EXTENSIONS: &[(&str, &str)] = &[
+    ("c", "c"),
+    ("cpp", "cpp"),
+    ("csharp", "cs"),
+    ("css", "css"),
+    ("csv", "csv"),
+    ("dart", "dart"),
+    ("diff", "diff"),
+    ("dockerfile", "dockerfile"),
+    ("go", "go"),
+    ("html", "html"),
+    ("java", "java"),
+    ("javascript", "js"),
+    ("json", "json"),
+    ("kotlin", "kt"),
+    ("latex", "tex"),
+    ("lua", "lua"),
+    ("makefile", "mk"),
+    ("markdown", "md"),
+    ("php", "php"),
+    ("python", "py"),
+    ("ruby", "rb"),
+    ("rust", "rs"),
+    ("scss", "scss"),
+    ("shell", "sh"),
+    ("sql", "sql"),
+    ("swift", "swift"),
+    ("toml", "toml"),
+    ("tsx", "tsx"),
+    ("typescript", "ts"),
+    ("vue", "vue"),
+    ("xml", "xml"),
+    ("yaml", "yml"),
+    ("zig", "zig"),
+];
+
+/// The folders of the profile and the environment that makes Winc use them.
+struct Profile {
+    /// The folder Winc keeps `config.json` in.
+    config: PathBuf,
+    /// The folder Winc keeps `state.json` in.
+    state: PathBuf,
+    /// The variables to set.
+    env: Vec<(&'static str, PathBuf)>,
+    /// The folders that only the user may enter.
+    private: Vec<PathBuf>,
+}
+
+impl Profile {
+    /// The profile layout for the current platform under `root`.
+    fn new(root: &Path) -> Self {
+        let mut private = Vec::new();
+        let (config, state, env) = if cfg!(target_os = "macos") {
+            let home = root.join("home");
+            let dir = home.join("Library/Application Support/winc");
+            let mut env = vec![("HOME", home), ("TMPDIR", root.join("tmp"))];
+            private.push(root.join("tmp"));
+            // The toolchains find their files through HOME, so they keep the real ones.
+            for (name, dir) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+                if std::env::var_os(name).is_none()
+                    && let Some(home) = std::env::var_os("HOME")
+                {
+                    env.push((name, PathBuf::from(home).join(dir)));
+                }
+            }
+            (dir.clone(), dir, env)
+        } else if cfg!(windows) {
+            let env = vec![
+                ("APPDATA", root.join("appdata")),
+                ("LOCALAPPDATA", root.join("localappdata")),
+            ];
+            (
+                root.join("appdata/winc"),
+                root.join("localappdata/winc"),
+                env,
+            )
+        } else {
+            let env = vec![
+                ("XDG_CONFIG_HOME", root.join("config")),
+                ("XDG_STATE_HOME", root.join("state")),
+                ("XDG_CACHE_HOME", root.join("cache")),
+                ("XDG_RUNTIME_DIR", root.join("run")),
+            ];
+            private.push(root.join("run"));
+            (root.join("config/winc"), root.join("state/winc"), env)
+        };
+        Self {
+            config,
+            state,
+            env,
+            private,
+        }
+    }
+
+    /// Creates the folders. The private ones are readable by the user only.
+    fn create(&self) -> Result<(), String> {
+        for dir in [&self.config, &self.state] {
+            create_dir(dir, false)?;
+        }
+        for dir in &self.private {
+            create_dir(dir, true)?;
+        }
+        Ok(())
+    }
+
+    fn config_file(&self) -> PathBuf {
+        self.config.join("config.json")
+    }
+
+    fn state_file(&self) -> PathBuf {
+        self.state.join("state.json")
+    }
+}
+
+/// Runs `wp dev`. `args` are the arguments after `dev`.
+pub fn run(args: &[String]) -> ExitCode {
+    let args = match args::parse(&SPEC, args) {
+        Ok(args) => args,
+        Err(code) => return code,
+    };
+    match start(&args) {
+        Ok(code) => code,
+        Err(error) => args.fail(&error),
+    }
+}
+
+fn start(args: &Args) -> Result<ExitCode, String> {
+    let project = Project::open(args.positionals.first().map(Path::new))?;
+    let winc = winc::find(args.winc().as_deref())?;
+    let json = args.flag("json");
+    if !json {
+        style::section(
+            "Dev",
+            &format!(
+                "{} {} in {}",
+                project.name(),
+                project.version(),
+                shown(&project.folder)
+            ),
+        );
+    }
+    build::build(&project, json)?;
+
+    let ignored = ignore_profile(&project.root);
+    let root = project.root.join(".wp/profile");
+    if args.flag("fresh") {
+        match fs::remove_dir_all(&root) {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                return Err(format!("{}: {error}", root.display()));
+            }
+            _ => {}
+        }
+    }
+    let profile = Profile::new(&root);
+    profile.create()?;
+    update_json(&profile.config_file(), |config| {
+        let plugins = entry(config, "plugins")?;
+        plugins.insert("enabled".to_owned(), Value::Bool(true));
+        let folder = Value::String(project.folder.to_string_lossy().into_owned());
+        let dev = plugins
+            .entry("dev")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        let dev = dev.as_array_mut().ok_or("plugins.dev is not a list")?;
+        if !dev.contains(&folder) {
+            dev.push(folder);
+        }
+        if args.flag("approve") {
+            entry(plugins, "active")?.insert(project.id().to_owned(), Value::Bool(true));
+        }
+        Ok(())
+    })?;
+    if args.flag("approve") {
+        update_json(&profile.state_file(), |state| {
+            let permissions = permissions(project.manifest());
+            entry(state, "developmentPlugins")?.insert(
+                project.folder.to_string_lossy().into_owned(),
+                json!({
+                    "id": project.id(),
+                    "version": project.version(),
+                    "permissions": permissions,
+                    "granted": permissions,
+                }),
+            );
+            Ok(())
+        })?;
+    }
+    let open = open_folder(&project)?;
+
+    if json {
+        println!(
+            "{}",
+            json!({
+                "winc": winc,
+                "profile": root,
+                "project": open,
+            })
+        );
+    } else {
+        report(args, &project, &winc, &root, &open, ignored);
+    }
+    let mut command = Command::new(&winc);
+    command
+        .arg("--new-instance")
+        .arg(&open)
+        .envs(profile.env.iter().map(|(name, dir)| (name, dir)));
+    if json {
+        command.stdout(Stdio::from(std::io::stderr()));
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("cannot run {}: {error}", winc.display()))?;
+    let waiting = |error: std::io::Error| format!("cannot wait for {}: {error}", winc.display());
+    let code = if args.flag("watch") {
+        watch(&project, &mut child, json).map_err(waiting)?
+    } else {
+        child.wait().map_err(waiting)?.code().unwrap_or(1)
+    };
+    if json {
+        println!("{}", json!({ "exit": code }));
+    }
+    Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
+}
+
+/// Prints where everything is and how to stop.
+fn report(args: &Args, project: &Project, winc: &Path, root: &Path, open: &Path, ignored: bool) {
+    let line = |label: &str, path: &Path| {
+        println!(
+            "  {} {}",
+            style::dim(&format!("{label:<8}")),
+            style::code(&shown(path))
+        );
+    };
+    println!();
+    line("Winc", winc);
+    line("Profile", root);
+    line("Project", open);
+    if ignored {
+        println!(
+            "\n  {} added {} to {}",
+            style::ok("+"),
+            style::code(".wp/"),
+            style::code(&shown(&project.root.join(".gitignore")))
+        );
+    }
+    let name = project.name();
+    println!(
+        "\n  {}",
+        style::dim("This Winc has its own settings, your own Winc is not touched.")
+    );
+    if !args.flag("approve") {
+        println!(
+            "  {}",
+            style::dim("Turn the plugin on in the plugin settings and approve its permissions.")
+        );
+    }
+    println!(
+        "  {}",
+        style::dim(&format!(
+            "The output of the plugin is in the command palette entry \"{name}: Show Output\"."
+        ))
+    );
+    println!(
+        "  {}",
+        style::dim("Close the Winc window or press Ctrl-C to stop.")
+    );
+    println!();
+}
+
+/// Adds `.wp/` to the `.gitignore` of the repository root when git does not ignore the profile
+/// yet. Returns whether it did.
+fn ignore_profile(root: &Path) -> bool {
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["check-ignore", "-q", ".wp/profile"])
+        .stderr(Stdio::null())
+        .status();
+    if status.ok().and_then(|status| status.code()) != Some(1) {
+        return false;
+    }
+    let path = root.join(".gitignore");
+    let mut text = fs::read_to_string(&path).unwrap_or_default();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(".wp/\n");
+    fs::write(path, text).is_ok()
+}
+
+/// Reads the JSON object in `path` (an empty one when there is no file), lets `change` edit it
+/// and writes it back.
+fn update_json(
+    path: &Path,
+    change: impl FnOnce(&mut Map<String, Value>) -> Result<(), String>,
+) -> Result<(), String> {
+    let error = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
+    let mut object = match fs::read_to_string(path) {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(Value::Object(object)) => object,
+            Ok(_) => return Err(error(&"not a JSON object, delete it or use --fresh")),
+            Err(parse) => return Err(error(&format!("{parse}, delete it or use --fresh"))),
+        },
+        Err(read) if read.kind() == ErrorKind::NotFound => Map::new(),
+        Err(read) => return Err(error(&read)),
+    };
+    change(&mut object).map_err(|message| error(&message))?;
+    let mut text = serde_json::to_string_pretty(&object).map_err(|failed| error(&failed))?;
+    text.push('\n');
+    let temporary = path.with_extension("json.tmp");
+    fs::write(&temporary, text).map_err(|failed| error(&failed))?;
+    fs::rename(&temporary, path).map_err(|failed| error(&failed))
+}
+
+/// The object under `key`, created when missing.
+fn entry<'a>(
+    object: &'a mut Map<String, Value>,
+    key: &str,
+) -> Result<&'a mut Map<String, Value>, String> {
+    object
+        .entry(key)
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(|| format!("{key} is not an object"))
+}
+
+/// Creates `dir`. A private one is readable by the user only.
+fn create_dir(dir: &Path, private: bool) -> Result<(), String> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    if private {
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    builder
+        .create(dir)
+        .map_err(|error| format!("{}: {error}", dir.display()))
+}
+
+/// The permissions of the manifest as Winc stores them: sorted and without duplicates.
+fn permissions(manifest: &Value) -> Vec<Value> {
+    let items = manifest.get("permissions").and_then(Value::as_array);
+    // The sort key follows the order of Winc's permission kinds.
+    let mut found: Vec<(u8, String, Vec<String>, Value)> = Vec::new();
+    for item in items.into_iter().flatten() {
+        let kind = item.get("kind").or(Some(item)).and_then(Value::as_str);
+        let command = item.get("command").and_then(Value::as_str);
+        let args: Vec<String> = item
+            .get("args")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|arg| arg.as_str().map(str::to_owned))
+            .collect();
+        let permission = match (kind, command) {
+            (Some("file"), _) if item.get("scope").and_then(Value::as_str) == Some("all") => {
+                (1, json!({ "kind": "file", "scope": "all" }))
+            }
+            (Some("file"), _) => (0, json!("file")),
+            (Some("edit"), _) => (2, json!("edit")),
+            (Some("process"), None) => (3, json!("process")),
+            (Some("process"), Some(command)) if args.is_empty() && !command.contains('/') => {
+                (4, json!({ "kind": "process", "command": command }))
+            }
+            (Some("process"), Some(command)) => (
+                5,
+                json!({ "kind": "process", "command": command, "args": args }),
+            ),
+            _ => continue,
+        };
+        found.push((
+            permission.0,
+            command.unwrap_or("").to_owned(),
+            args,
+            permission.1,
+        ));
+    }
+    found.sort_by(|a, b| (a.0, &a.1, &a.2).cmp(&(b.0, &b.1, &b.2)));
+    found.dedup_by(|a, b| (a.0, &a.1, &a.2) == (b.0, &b.1, &b.2));
+    found.into_iter().map(|(.., value)| value).collect()
+}
+
+/// The project to open: the plugin's test project when it has one, otherwise a folder of sample
+/// files made once under `.wp/project`.
+fn open_folder(project: &Project) -> Result<PathBuf, String> {
+    let tests = project.tests_dir().join("project");
+    if tests.is_dir() {
+        return Ok(tests);
+    }
+    let dir = project
+        .root
+        .join(".wp/project")
+        .join(project.folder.file_name().unwrap_or_default());
+    if !dir.exists() {
+        fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        for name in sample_names(project.manifest()) {
+            let path = dir.join(&name);
+            fs::write(&path, "sample\n").map_err(|error| format!("{}: {error}", path.display()))?;
+        }
+    }
+    Ok(dir)
+}
+
+/// The names of the sample files that match what the plugin works on.
+fn sample_names(manifest: &Value) -> Vec<String> {
+    let strings = |value: Option<&Value>| -> Vec<String> {
+        value
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .collect()
+    };
+    let list = |key: &str| -> Vec<Value> {
+        manifest
+            .pointer(&format!("/contributes/{key}"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let extensions = |item: &Value| {
+        strings(item.get("extensions"))
+            .into_iter()
+            .map(|extension| format!("sample.{}", extension.trim_start_matches('.')))
+    };
+    let mut languages = strings(manifest.pointer("/main/documents"));
+    languages.extend(strings(manifest.pointer("/main/completion/languages")));
+    let mut names: Vec<String> = Vec::new();
+    for page in list("pages") {
+        languages.extend(strings(page.pointer("/preview/languages")));
+        names.extend(strings(page.pointer("/preview/patterns")));
+        names.extend(strings(page.get("opens")));
+    }
+    for key in ["snippets", "formatters", "fixers", "languageServers"] {
+        for item in list(key) {
+            let language = item.get("language").and_then(Value::as_str);
+            languages.extend(language.map(str::to_owned));
+        }
+    }
+    let mut declared: Vec<String> = Vec::new();
+    for item in list("languages") {
+        declared.extend(item.get("id").and_then(Value::as_str).map(str::to_owned));
+        names.extend(extensions(&item));
+        names.extend(strings(item.get("fileNames")));
+    }
+    for item in list("fileIcons") {
+        names.extend(extensions(&item));
+        names.extend(strings(item.get("fileNames")));
+    }
+    for language in &languages {
+        if language == "*" || declared.contains(language) {
+            continue;
+        }
+        let extension = EXTENSIONS
+            .iter()
+            .find(|(id, _)| id == language)
+            .map_or(language.as_str(), |(_, extension)| extension);
+        names.push(format!("sample.{extension}"));
+    }
+    let mut names: Vec<String> = names
+        .into_iter()
+        .map(|name| name.replace('*', "sample").replace('?', "x"))
+        .filter(|name| !name.is_empty() && !name.contains(['/', '\\']))
+        .collect();
+    names.sort();
+    names.dedup();
+    if names.is_empty() {
+        names.push("sample.txt".to_owned());
+    }
+    names
+}
+
+/// Waits for Winc to exit and meanwhile builds the plugin again when its folder changes.
+/// Returns the exit code of Winc.
+fn watch(project: &Project, child: &mut Child, json: bool) -> std::io::Result<i32> {
+    let mut seen = snapshot(&project.folder);
+    let mut changed = false;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status.code().unwrap_or(1));
+        }
+        thread::sleep(POLL);
+        let now = snapshot(&project.folder);
+        if now != seen {
+            seen = now;
+            changed = true;
+        } else if changed {
+            changed = false;
+            if !json {
+                println!("  {} changed, building", style::dim("·"));
+            }
+            match rebuild(project, json) {
+                Ok(()) => {}
+                Err(error) => eprintln!("{} {error}", style::error("error:")),
+            }
+            seen = snapshot(&project.folder);
+        }
+    }
+}
+
+/// Builds the plugin again. Winc reloads the manifest itself, a running process keeps the old
+/// program until it is restarted in Winc.
+fn rebuild(project: &Project, json: bool) -> Result<(), String> {
+    let project = Project::open(Some(&project.folder))?;
+    build::build(&project, json)?;
+    if !json && project.kind() == Kind::Code {
+        println!(
+            "  {} built, restart the process with \"{}: Restart Process\" in the command palette",
+            style::ok("+"),
+            project.name()
+        );
+    }
+    Ok(())
+}
+
+/// The files of `folder` with their modification times, without the folders in [`SKIPPED`].
+fn snapshot(folder: &Path) -> BTreeMap<PathBuf, SystemTime> {
+    let mut files = BTreeMap::new();
+    let mut pending = vec![folder.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if !SKIPPED.iter().any(|name| entry.file_name() == *name) {
+                    pending.push(path);
+                }
+            } else if let Ok(time) = entry.metadata().and_then(|meta| meta.modified()) {
+                files.insert(path, time);
+            }
+        }
+    }
+    files
+}
