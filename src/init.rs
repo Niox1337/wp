@@ -45,8 +45,8 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     };
     match write(&plan) {
-        Ok(()) => {
-            report(&plan);
+        Ok(kept) => {
+            report(&plan, &kept);
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -60,6 +60,34 @@ pub fn run(args: &[String]) -> ExitCode {
 struct Plan {
     plugin: Plugin,
     folder: PathBuf,
+    agent: Agent,
+}
+
+/// The coding agent the author uses, which decides the guide files wp writes.
+#[derive(Clone, Copy)]
+enum Agent {
+    Claude,
+    Others,
+    Both,
+    None,
+}
+
+/// The guide for coding agents: rules, wp, testing, publishing and the plugin reference.
+const GUIDE: &str = concat!(
+    include_str!("../templates/agents.md"),
+    include_str!("../templates/docs.md")
+);
+
+impl Agent {
+    /// The guide files and their content.
+    fn files(self) -> Vec<(&'static str, &'static str)> {
+        match self {
+            Self::Claude => vec![("CLAUDE.md", GUIDE)],
+            Self::Others => vec![("AGENTS.md", GUIDE)],
+            Self::Both => vec![("AGENTS.md", GUIDE), ("CLAUDE.md", "@AGENTS.md\n")],
+            Self::None => Vec::new(),
+        }
+    }
 }
 
 fn banner() {
@@ -154,6 +182,26 @@ fn ask(folder: Option<PathBuf>) -> Answer<Option<Plan>> {
     let license = ask_license()?;
 
     style::section(
+        "Coding agent",
+        "wp writes a guide for your agent at the repository root: the rules its code must follow,\n\
+         how to test and publish, and the plugin reference. A guide that exists is kept.",
+    );
+    let agent = match select(
+        "Which coding agent will you use?",
+        vec![
+            "Claude Code: CLAUDE.md",
+            "Codex, Cursor, Gemini CLI or another agent that reads AGENTS.md",
+            "Both: AGENTS.md, and a CLAUDE.md that imports it",
+            "None",
+        ],
+    )? {
+        0 => Agent::Claude,
+        1 => Agent::Others,
+        2 => Agent::Both,
+        _ => Agent::None,
+    };
+
+    style::section(
         "Folder",
         "wp writes the plugin here. The folder must be new or empty. Winc Registry expects\n\
          each plugin in plugins/<folder> of a public GitHub repository.",
@@ -186,11 +234,15 @@ fn ask(folder: Option<PathBuf>) -> Answer<Option<Plan>> {
         license,
         kind,
     };
-    summary(&plugin, &folder, detected);
+    summary(&plugin, &folder, agent, detected);
     let confirmed = Confirm::new("Create the plugin?")
         .with_default(true)
         .prompt()?;
-    Ok(confirmed.then_some(Plan { plugin, folder }))
+    Ok(confirmed.then_some(Plan {
+        plugin,
+        folder,
+        agent,
+    }))
 }
 
 /// Asks for the license of the plugin.
@@ -645,7 +697,7 @@ fn winc_range(code: bool) -> (String, bool) {
 }
 
 /// Prints what wp is about to write.
-fn summary(plugin: &Plugin, folder: &Path, detected: bool) {
+fn summary(plugin: &Plugin, folder: &Path, agent: Agent, detected: bool) {
     style::section("Summary", "");
     let row =
         |label: &str, value: &str| println!("  {} {value}", style::dim(&format!("{label:<8}")));
@@ -653,6 +705,13 @@ fn summary(plugin: &Plugin, folder: &Path, detected: bool) {
     row("name", &plugin.name);
     row("license", plugin.license.spdx());
     row("folder", &style::code(&folder.display().to_string()));
+    let root = repository_root(folder);
+    let guides: Vec<String> = (agent.files().iter())
+        .map(|(name, _)| root.join(name).display().to_string())
+        .collect();
+    if !guides.is_empty() {
+        row("agent", &style::code(&guides.join(", ")));
+    }
     let source = if detected {
         "from winc --version"
     } else {
@@ -679,7 +738,9 @@ fn summary(plugin: &Plugin, folder: &Path, detected: bool) {
 }
 
 /// Writes every file of the plan. Nothing is written when the folder is taken.
-fn write(plan: &Plan) -> std::io::Result<()> {
+/// Writes every file of the plan and returns the agent guides that were kept because they
+/// already exist.
+fn write(plan: &Plan) -> std::io::Result<Vec<PathBuf>> {
     if let Some(problem) = folder_problem(&plan.folder) {
         return Err(std::io::Error::other(problem));
     }
@@ -690,11 +751,35 @@ fn write(plan: &Plan) -> std::io::Result<()> {
         }
         fs::write(path, text)?;
     }
-    Ok(())
+    let mut kept = Vec::new();
+    let root = repository_root(&plan.folder);
+    for (name, text) in plan.agent.files() {
+        let path = root.join(name);
+        if path.exists() {
+            kept.push(path);
+        } else {
+            fs::write(path, text)?;
+        }
+    }
+    Ok(kept)
+}
+
+/// The repository root: the folder above `plugins/` when the plugin is in one, otherwise the
+/// plugin folder.
+fn repository_root(folder: &Path) -> PathBuf {
+    match folder.parent() {
+        Some(parent) if parent.file_name().is_some_and(|name| name == "plugins") => {
+            match parent.parent() {
+                Some(root) if !root.as_os_str().is_empty() => root.to_path_buf(),
+                _ => PathBuf::new(),
+            }
+        }
+        _ => folder.to_path_buf(),
+    }
 }
 
 /// Prints the files written and the steps to try the plugin.
-fn report(plan: &Plan) {
+fn report(plan: &Plan, kept: &[PathBuf]) {
     let folder = plan.folder.display().to_string();
     style::section("Created", "");
     for (path, _) in plan.plugin.files(&directory(&plan.folder)) {
@@ -703,6 +788,24 @@ fn report(plan: &Plan) {
             style::ok("+"),
             style::code(&format!("{folder}/{path}"))
         );
+    }
+    let root = repository_root(&plan.folder);
+    for (name, _) in plan.agent.files() {
+        let path = root.join(name);
+        if kept.contains(&path) {
+            println!(
+                "  {} {} {}",
+                style::dim("="),
+                style::code(&path.display().to_string()),
+                style::dim("kept, it already exists")
+            );
+        } else {
+            println!(
+                "  {} {}",
+                style::ok("+"),
+                style::code(&path.display().to_string())
+            );
+        }
     }
     style::section(
         "Next steps",
