@@ -1,8 +1,8 @@
 //! wp: a guided command-line tool for writing Winc plugins.
 
+mod development;
 mod init;
 mod plugin;
-mod readme;
 mod style;
 mod template;
 

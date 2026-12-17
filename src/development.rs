@@ -1,17 +1,14 @@
-//! The README written into a new plugin folder, and the steps to try the plugin in Winc that
+//! `DEVELOPMENT.md` of a new plugin folder, and the steps to try the plugin in Winc that
 //! `wp init` also prints.
 
-use crate::plugin::{Bar, Code, Declarative, Kind, Page, Plugin, Runtime};
+use crate::plugin::{Bar, Code, Declarative, Kind, License, Page, Plugin, Runtime};
 
 /// The English plugin documentation.
 pub const DOCS: &str = "https://niox1337.github.io/winc-plugin-docs/docs";
 
-/// The README of a new plugin folder, written for its author.
-pub fn render(plugin: &Plugin) -> String {
-    let mut text = format!("# {}\n\n", plugin.name);
-    if !plugin.description.is_empty() {
-        text.push_str(&format!("{}\n\n", plugin.description));
-    }
+/// The guide for the author of a new plugin. `directory` is the name of the plugin folder.
+pub fn render(plugin: &Plugin, directory: &str) -> String {
+    let mut text = format!("# Developing {}\n\n", plugin.name);
     let kind = match plugin.kind {
         Kind::Declarative(_) => "declarative plugin: Winc reads the manifest and needs no code",
         Kind::Code(_) => "code plugin: Winc starts its process and talks to it over JSON-RPC",
@@ -30,16 +27,8 @@ pub fn render(plugin: &Plugin) -> String {
         "\nWinc rereads `plugin.json` and the locale files within a moment of saving them.{}\n",
         restart_note(plugin)
     ));
-    text.push_str(&format!(
-        "\n## Publish\n\n\
-         - `winc plugin pack` checks the folder and writes `{id}-0.1.0.zip`, which anyone can \
-         install with \"Choose ZIP Archive\" in the \"Add Plugin\" menu.\n\
-         - A Git repository works too: users install it with \"Install from Git URL\".\n\
-         - To offer it as an official plugin, open a pull request to \
-         [DEEIX-AI/winc-plugins](https://github.com/DEEIX-AI/winc-plugins) that adds this folder.\n\
-         - Raise `version` in `plugin.json` and add a heading to `CHANGELOG.md` for every release.\n",
-        id = plugin.id
-    ));
+    text.push_str("\n## Publish\n\n");
+    text.push_str(&publish(plugin, directory));
     text.push_str("\n## Learn more\n\n");
     for (title, path) in links(plugin) {
         text.push_str(&format!("- [{title}]({DOCS}/{path}/)\n"));
@@ -48,17 +37,18 @@ pub fn render(plugin: &Plugin) -> String {
 }
 
 /// The files of the plugin with what each one is for.
-fn files(plugin: &Plugin) -> Vec<(String, &'static str)> {
-    let mut files = vec![
+fn files(plugin: &Plugin) -> Vec<(String, String)> {
+    let mut files =
+        vec![
         (
             "plugin.json".to_owned(),
             "the manifest. It names the plugin, lists the permissions the user approves and \
-             declares what the plugin adds.",
+             declares what the plugin adds.".to_owned(),
         ),
         (
             "locales/en-US.json".to_owned(),
             "the texts the manifest references as `%key%`. Add `locales/zh-CN.json` with the same \
-             keys to translate them.",
+             keys to translate them.".to_owned(),
         ),
     ];
     match &plugin.kind {
@@ -67,32 +57,85 @@ fn files(plugin: &Plugin) -> Vec<(String, &'static str)> {
                 let stem = if language == "*" { "all" } else { language };
                 files.push((
                     format!("snippets/{stem}.json"),
-                    "the snippets, in the same format as VS Code snippet files.",
+                    "the snippets, in the same format as VS Code snippet files.".to_owned(),
                 ));
             }
         }
         Kind::Code(code) => {
             files.push((
                 code.runtime.entry().to_owned(),
-                "the process. Winc starts it when the plugin is first needed.",
+                "the process. Winc starts it when the plugin is first needed.".to_owned(),
             ));
             if code.runtime == Runtime::Rust {
                 files.push((
                     "Cargo.toml".to_owned(),
-                    "the Rust package of the process. Its only dependency is serde_json.",
+                    "the Rust package of the process. Its only dependency is serde_json."
+                        .to_owned(),
                 ));
             }
         }
     }
     files.push((
-        "OVERVIEW.md".to_owned(),
-        "shown on the plugin's page in Settings → Plugins.",
+        "README.md".to_owned(),
+        "what the plugin does and what it needs, shown to users in Settings → Plugins and in \
+         Winc Registry. Add `README.zh-CN.md` to translate it."
+            .to_owned(),
     ));
     files.push((
         "CHANGELOG.md".to_owned(),
-        "one heading per version, matching `version` in the manifest.",
+        "one heading per version, matching `version` in the manifest.".to_owned(),
     ));
+    let license = match &plugin.license {
+        License::Other(spdx) => format!(
+            "the license text. Add the text of `{spdx}` here, Winc Registry needs the file."
+        ),
+        _ => format!("the text of the `{}` license.", plugin.license.spdx()),
+    };
+    files.push(("LICENSE".to_owned(), license));
     files
+}
+
+/// How to share the plugin: Winc Registry for a declarative plugin, then a ZIP or Git URL.
+fn publish(plugin: &Plugin, directory: &str) -> String {
+    let mut text = String::new();
+    match plugin.kind {
+        Kind::Declarative(_) => text.push_str(&format!(
+            "Winc Registry lists plugins for everyone to install from Winc.\n\n\
+             1. Keep this folder at `plugins/{directory}` in a public GitHub repository and \
+             commit it to the default branch.\n\
+             2. In a fork of [DEEIX-AI/winc-registry](https://github.com/DEEIX-AI/winc-registry), \
+             add `plugins/{id}.toml` with the repository, its numeric ids, the folder, the \
+             version and the full commit SHA:\n\n\
+             \x20  ```toml\n\
+             \x20  repository = \"OWNER/REPO\"\n\
+             \x20  owner_id = 67890\n\
+             \x20  repository_id = 12345\n\
+             \x20  path = \"plugins/{directory}\"\n\
+             \x20  version = \"0.1.0\"\n\
+             \x20  commit = \"0123456789abcdef0123456789abcdef01234567\"\n\
+             \x20  ```\n\n\
+             \x20  `gh api repos/OWNER/REPO --jq '{{repository: .full_name, owner_id: \
+             .owner.id, repository_id: .id}}'` prints the first three values.\n\
+             3. Open a pull request with only that file. Describe the commands, permissions \
+             and tools the plugin needs. Maintainers review it before it is listed.\n\n\
+             For an update, raise `version` in `plugin.json`, add a heading to `CHANGELOG.md`, \
+             commit, and open a pull request that changes `version` and `commit` in the \
+             registration.\n\n\
+             Without the registry:\n\n",
+            id = plugin.id
+        )),
+        Kind::Code(_) => text.push_str(
+            "Winc Registry does not list code plugins yet. Share the plugin in either of these \
+             ways:\n\n",
+        ),
+    }
+    text.push_str(&format!(
+        "- `winc plugin pack` checks the folder and writes `{id}-0.1.0.zip`, which anyone can \
+         install with \"Choose ZIP Archive\" in the \"Add Plugin\" menu.\n\
+         - Users of a Git repository install it with \"Install from Git URL\".\n",
+        id = plugin.id
+    ));
+    text
 }
 
 /// The steps to load the plugin in Winc and see it work. `folder` is the plugin folder as the

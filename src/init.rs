@@ -7,11 +7,11 @@ use std::process::ExitCode;
 use inquire::validator::Validation;
 use inquire::{Confirm, InquireError, MultiSelect, Select, Text};
 
+use crate::development::{DOCS, try_steps};
 use crate::plugin::{
-    Bar, Code, Command, Declarative, FileType, Kind, Page, Plugin, Runtime, Tool, default_name,
-    plain_program, valid_id,
+    Bar, Code, Command, Declarative, FileType, Kind, License, Page, Plugin, Runtime, Tool,
+    default_name, plain_program, registry_id, valid_id,
 };
-use crate::readme::{DOCS, try_steps};
 use crate::style;
 
 /// The Winc versions a plugin supports when `winc --version` is unavailable. Code plugins need a
@@ -84,7 +84,8 @@ fn ask(folder: Option<PathBuf>) -> Answer<Option<Plan>> {
     style::section(
         "Kind",
         "A declarative plugin is only a manifest: Winc reads it and runs the programs it names.\n\
-         A code plugin also has a process you write, which can draw pages and react to edits.",
+         A code plugin also has a process you write, which can draw pages and react to edits.\n\
+         Winc Registry lists declarative plugins only for now.",
     );
     let code = select(
         "What kind of plugin is it?",
@@ -102,18 +103,21 @@ fn ask(folder: Option<PathBuf>) -> Answer<Option<Plan>> {
         .as_deref()
         .and_then(Path::file_name)
         .map(|name| name.to_string_lossy().to_lowercase())
-        .filter(|name| valid_id(name))
+        .filter(|name| registry_id(name))
         .unwrap_or_default();
     let id = Text::new("Plugin id")
         .with_initial_value(&suggested)
         .with_placeholder("acme.word-count")
-        .with_help_message("lowercase letters, digits, dots, - and _. Start with a name you own.")
+        .with_help_message(
+            "two or more parts joined by dots, starting with a name you own. winc.* is for \
+             official plugins.",
+        )
         .with_validator(|id: &str| {
-            Ok(if valid_id(id.trim()) {
+            Ok(if registry_id(id.trim()) {
                 Validation::Valid
             } else {
                 Validation::Invalid(
-                    "Use lowercase letters, digits, dots, - and _, with no dot at either end."
+                    "Use lowercase letters, digits, - and _ in two or more parts joined by dots."
                         .into(),
                 )
             })
@@ -148,15 +152,18 @@ fn ask(folder: Option<PathBuf>) -> Answer<Option<Plan>> {
         Kind::Declarative(ask_declarative(&name)?)
     };
 
+    let license = ask_license()?;
+
     style::section(
         "Folder",
-        "wp writes the plugin here. The folder must be new or empty.",
+        "wp writes the plugin here. The folder must be new or empty. Winc Registry expects\n\
+         each plugin in plugins/<folder> of a public GitHub repository.",
     );
     let folder = match folder {
         Some(folder) => folder,
         None => PathBuf::from(
             Text::new("Folder")
-                .with_default(&id)
+                .with_default(&default_folder(&id))
                 .with_validator(|path: &str| {
                     Ok(match folder_problem(Path::new(path.trim())) {
                         Some(problem) => Validation::Invalid(problem.into()),
@@ -177,6 +184,7 @@ fn ask(folder: Option<PathBuf>) -> Answer<Option<Plan>> {
         name,
         description,
         winc,
+        license,
         kind,
     };
     summary(&plugin, &folder, detected);
@@ -184,6 +192,77 @@ fn ask(folder: Option<PathBuf>) -> Answer<Option<Plan>> {
         .with_default(true)
         .prompt()?;
     Ok(confirmed.then_some(Plan { plugin, folder }))
+}
+
+/// Asks for the license of the plugin.
+fn ask_license() -> Answer<License> {
+    style::section(
+        "License",
+        "Winc Registry needs a license for every plugin. wp writes its text to LICENSE.",
+    );
+    Ok(
+        match select(
+            "Which license?",
+            vec![
+                "MIT: short and permissive",
+                "Apache-2.0: permissive, with a patent grant",
+                "Another license: you add its text to LICENSE",
+            ],
+        )? {
+            0 => {
+                let author = std::process::Command::new("git")
+                    .args(["config", "user.name"])
+                    .output()
+                    .ok()
+                    .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+                    .unwrap_or_default();
+                License::Mit(
+                    Text::new("Copyright holder")
+                        .with_default(&author)
+                        .with_help_message("your name or your team's, written into LICENSE")
+                        .with_validator(required)
+                        .prompt()?
+                        .trim()
+                        .to_owned(),
+                )
+            }
+            1 => License::Apache,
+            _ => License::Other(
+                Text::new("License")
+                    .with_placeholder("GPL-3.0-only")
+                    .with_help_message("an SPDX expression such as GPL-3.0-only or MPL-2.0")
+                    .with_validator(required)
+                    .prompt()?
+                    .trim()
+                    .to_owned(),
+            ),
+        },
+    )
+}
+
+/// Accepts text that is not blank and has no control characters.
+fn required(text: &str) -> Result<Validation, inquire::CustomUserError> {
+    Ok(
+        if text.trim().is_empty() || text.chars().any(char::is_control) {
+            Validation::Invalid("Enter some text, without control characters.".into())
+        } else {
+            Validation::Valid
+        },
+    )
+}
+
+/// The suggested plugin folder: `plugins/<last part of the id>`, or only the last part when the
+/// current folder is already named `plugins`.
+fn default_folder(id: &str) -> String {
+    let last = id.rsplit('.').next().unwrap_or(id);
+    let inside = std::env::current_dir()
+        .ok()
+        .is_some_and(|dir| dir.file_name().is_some_and(|name| name == "plugins"));
+    if inside {
+        last.to_owned()
+    } else {
+        format!("plugins/{last}")
+    }
 }
 
 /// Asks what a declarative plugin adds.
@@ -573,6 +652,7 @@ fn summary(plugin: &Plugin, folder: &Path, detected: bool) {
         |label: &str, value: &str| println!("  {} {value}", style::dim(&format!("{label:<8}")));
     row("id", &style::bold(&plugin.id));
     row("name", &plugin.name);
+    row("license", plugin.license.spdx());
     row("folder", &style::code(&folder.display().to_string()));
     let source = if detected {
         "from winc --version"
@@ -604,7 +684,7 @@ fn write(plan: &Plan) -> std::io::Result<()> {
     if let Some(problem) = folder_problem(&plan.folder) {
         return Err(std::io::Error::other(problem));
     }
-    for (path, text) in plan.plugin.files() {
+    for (path, text) in plan.plugin.files(&directory(&plan.folder)) {
         let path = plan.folder.join(path);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -618,7 +698,7 @@ fn write(plan: &Plan) -> std::io::Result<()> {
 fn report(plan: &Plan) {
     let folder = plan.folder.display().to_string();
     style::section("Created", "");
-    for (path, _) in plan.plugin.files() {
+    for (path, _) in plan.plugin.files(&directory(&plan.folder)) {
         println!(
             "  {} {}",
             style::ok("+"),
@@ -627,7 +707,8 @@ fn report(plan: &Plan) {
     }
     style::section(
         "Next steps",
-        "README.md in the folder has these steps and links for everything the plugin uses.",
+        "DEVELOPMENT.md in the folder has these steps, how to publish the plugin and links\n\
+         for everything it uses.",
     );
     for (index, step) in try_steps(&plan.plugin, &folder).iter().enumerate() {
         println!(
@@ -636,9 +717,28 @@ fn report(plan: &Plan) {
             highlight(step)
         );
     }
+    if let License::Other(spdx) = &plan.plugin.license {
+        println!();
+        println!(
+            "  {}",
+            highlight(&format!(
+                "Add the text of `{spdx}` to `{folder}/LICENSE` before publishing."
+            ))
+        );
+    }
     println!();
     println!("  {} {DOCS}/", style::dim("Docs:"));
     println!();
+}
+
+/// The name of the plugin folder.
+fn directory(folder: &Path) -> String {
+    folder
+        .canonicalize()
+        .unwrap_or_else(|_| folder.to_path_buf())
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Shows the parts of `text` between backticks as code.

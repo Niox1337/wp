@@ -15,8 +15,18 @@ pub struct Plugin {
     pub description: String,
     /// The supported Winc versions, such as `>=0.3.601`.
     pub winc: String,
+    pub license: License,
     /// What the plugin contains.
     pub kind: Kind,
+}
+
+/// The license of a plugin.
+pub enum License {
+    /// The MIT license with this copyright holder.
+    Mit(String),
+    Apache,
+    /// Another license as an SPDX expression. The author adds its text to `LICENSE`.
+    Other(String),
 }
 
 /// The two kinds of plugins.
@@ -153,6 +163,53 @@ pub fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".-_".contains(&b))
 }
 
+/// Whether `id` is a plugin identifier Winc Registry accepts: a valid identifier with at least
+/// two parts separated by dots.
+pub fn registry_id(id: &str) -> bool {
+    valid_id(id) && id.contains('.')
+}
+
+impl License {
+    /// The license declaration in the manifest.
+    pub fn spdx(&self) -> &str {
+        match self {
+            Self::Mit(_) => "MIT",
+            Self::Apache => "Apache-2.0",
+            Self::Other(spdx) => spdx,
+        }
+    }
+
+    /// The text of `LICENSE`, or `None` when the author adds it.
+    fn text(&self) -> Option<String> {
+        match self {
+            Self::Mit(holder) => Some(format!("MIT License\n\nCopyright (c) {holder}\n\n{MIT}")),
+            Self::Apache => Some(include_str!("../templates/LICENSE-Apache-2.0").to_owned()),
+            Self::Other(_) => None,
+        }
+    }
+}
+
+/// The MIT license after its copyright line.
+const MIT: &str = "\
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the \"Software\"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+";
+
 /// Whether `name` is a program name that a permission can cover by itself: letters, digits
 /// and `. _ - +`.
 pub fn plain_program(name: &str) -> bool {
@@ -186,7 +243,8 @@ pub fn default_name(id: &str) -> String {
 
 impl Plugin {
     /// Every file of the plugin: its path relative to the plugin folder and its content.
-    pub fn files(&self) -> Vec<(String, String)> {
+    /// `directory` is the name of the plugin folder.
+    pub fn files(&self, directory: &str) -> Vec<(String, String)> {
         let mut files = vec![
             ("plugin.json".to_owned(), pretty(&self.manifest())),
             ("locales/en-US.json".to_owned(), pretty(&self.locale())),
@@ -199,12 +257,18 @@ impl Plugin {
             }
             Kind::Code(code) => files.extend(self.code_files(code)),
         }
-        files.push(("OVERVIEW.md".to_owned(), self.overview()));
+        files.push(("README.md".to_owned(), self.readme()));
         files.push((
             "CHANGELOG.md".to_owned(),
             "# Changelog\n\n## 0.1.0\n\n- First version.\n".to_owned(),
         ));
-        files.push(("README.md".to_owned(), crate::readme::render(self)));
+        if let Some(text) = self.license.text() {
+            files.push(("LICENSE".to_owned(), text));
+        }
+        files.push((
+            "DEVELOPMENT.md".to_owned(),
+            crate::development::render(self, directory),
+        ));
         files
     }
 
@@ -212,6 +276,13 @@ impl Plugin {
     fn manifest(&self) -> Value {
         let mut root = Map::new();
         root.insert("$schema".into(), json!(SCHEMA_URL));
+        root.insert("manifestVersion".into(), json!(1));
+        let kind = match self.kind {
+            Kind::Declarative(_) => "declarative",
+            Kind::Code(_) => "code",
+        };
+        root.insert("type".into(), json!(kind));
+        root.insert("license".into(), json!(self.license.spdx()));
         root.insert("id".into(), json!(self.id));
         root.insert("name".into(), json!("%plugin.name%"));
         if !self.description.is_empty() {
@@ -327,8 +398,8 @@ impl Plugin {
         files
     }
 
-    /// `OVERVIEW.md`, which Winc shows on the plugin's page in Settings.
-    fn overview(&self) -> String {
+    /// `README.md`, which Winc and Winc Registry show to users of the plugin.
+    fn readme(&self) -> String {
         let mut text = format!("# {}\n\n", self.name);
         if !self.description.is_empty() {
             text.push_str(&format!("{}\n\n", self.description));
