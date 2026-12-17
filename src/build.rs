@@ -300,7 +300,7 @@ fn make_executable(path: &Path) -> Result<(), String> {
 }
 
 /// `path` relative to the current folder when it is inside it, `.` for the folder itself.
-fn shown(path: &Path) -> String {
+pub fn shown(path: &Path) -> String {
     let relative = std::env::current_dir()
         .ok()
         .and_then(|current| path.strip_prefix(current).ok().map(Path::to_path_buf));

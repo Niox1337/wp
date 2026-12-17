@@ -9,6 +9,7 @@ mod plugin;
 mod project;
 mod style;
 mod template;
+mod test;
 mod winc;
 
 use std::process::ExitCode;
@@ -19,7 +20,8 @@ fn usage() -> String {
          {}\n  wp <command>\n\n\
          {}\n  init [FOLDER]    Ask about a new plugin step by step and write its folder\n  \
          build [FOLDER]   Build the process of a code plugin into .winc-bin\n  \
-         check [FOLDER]   Report problems in a plugin folder before it is loaded or published\n\n\
+         check [FOLDER]   Report problems in a plugin folder before it is loaded or published\n  \
+         test [FOLDER]    Run the process of a code plugin against a pretend Winc\n\n\
          {}\n  --json           Print one JSON object instead of text\n  \
          --yes            Answer yes to every confirmation\n  \
          --winc PATH      The Winc program to use\n  \
@@ -45,6 +47,7 @@ fn main() -> ExitCode {
         Some("init") => init::run(&args[1..]),
         Some("build") => build::run(&args[1..]),
         Some("check") => check::run(&args[1..]),
+        Some("test") => test::run(&args[1..]),
         Some(other) => {
             eprintln!("{} unknown command \"{other}\"\n", style::error("error:"));
             eprint!("{}", usage());

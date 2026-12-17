@@ -1,0 +1,103 @@
+//! Scenarios: scripted exchanges with a process, read from `tests/<plugin folder>/*.json`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use super::session::Session;
+use super::smoke::{self, EXIT_GRACE, WAIT, compact};
+use super::{Report, Workspace};
+use crate::project::Project;
+
+/// Plays every scenario file of the plugin, each against a fresh process.
+pub fn run_all(report: &mut Report, project: &Project, command: &[String], workspace: &Workspace) {
+    let mut files: Vec<PathBuf> = fs::read_dir(project.tests_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .collect();
+    files.sort();
+    for file in files {
+        let stem = file
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let (name, failure) = match read(&file) {
+            Ok(scenario) => {
+                let name = scenario["name"].as_str().unwrap_or(&stem).to_owned();
+                (name, play(&scenario, project, command, workspace).err())
+            }
+            Err(error) => (stem, Some(error)),
+        };
+        report.scenarios.push(super::Check { name, failure });
+    }
+}
+
+fn read(file: &Path) -> Result<Value, String> {
+    let text = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    serde_json::from_str(&text).map_err(|error| format!("{}: {error}", file.display()))
+}
+
+/// Starts the process, sends `winc/initialize` and performs the steps in order.
+fn play(
+    scenario: &Value,
+    project: &Project,
+    command: &[String],
+    workspace: &Workspace,
+) -> Result<(), String> {
+    let steps = scenario["steps"]
+        .as_array()
+        .ok_or("steps is not an array")?;
+    let mut session = Session::spawn(command, &project.folder)?;
+    session.send(smoke::initialize(project, workspace))?;
+    for (index, step) in steps.iter().enumerate() {
+        let number = index + 1;
+        if let Some(message) = step.get("send") {
+            if !message.is_object() {
+                return Err(format!("step {number}: send is not an object"));
+            }
+            session
+                .send(message.clone())
+                .map_err(|error| format!("step {number}: {error}"))?;
+        } else if let Some(want) = step.get("expect") {
+            let wanted = format!("step {number}: expected {}", compact(want));
+            let got = session
+                .recv(WAIT)
+                .map_err(|error| format!("{wanted}\n  but {error}"))?
+                .ok_or_else(|| {
+                    format!(
+                        "{wanted}\n  but nothing arrived within {} s",
+                        WAIT.as_secs()
+                    )
+                })?;
+            if !contains(want, &got) {
+                return Err(format!("{wanted}\n  received {}", compact(&got)));
+            }
+        } else {
+            return Err(format!("step {number} has neither send nor expect"));
+        }
+    }
+    session.exit(EXIT_GRACE);
+    Ok(())
+}
+
+/// Whether `got` has every field of `want`. The text `$any` in `want` matches any value.
+fn contains(want: &Value, got: &Value) -> bool {
+    match (want, got) {
+        (Value::String(text), _) if text == "$any" => true,
+        (Value::Object(want), Value::Object(got)) => want
+            .iter()
+            .all(|(key, value)| got.get(key).is_some_and(|found| contains(value, found))),
+        (Value::Array(want), Value::Array(got)) => {
+            want.len() == got.len() && want.iter().zip(got).all(|(want, got)| contains(want, got))
+        }
+        _ => want == got,
+    }
+}

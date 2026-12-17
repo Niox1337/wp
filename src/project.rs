@@ -118,7 +118,6 @@ impl Project {
     }
 
     /// The folder of the plugin's tests: `<root>/tests/<plugin folder name>`.
-    #[allow(dead_code)]
     pub fn tests_dir(&self) -> PathBuf {
         self.root
             .join("tests")

@@ -1,0 +1,238 @@
+//! A plugin process and the framed JSON-RPC messages exchanged with it.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+/// What the reader thread found on standard output.
+enum Event {
+    Message(Value),
+    /// The stream broke the frame format, so no further message can be found.
+    Broken(String),
+    Closed,
+}
+
+/// A running plugin process.
+pub struct Session {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    events: Receiver<Event>,
+    stderr: Arc<Mutex<Vec<String>>>,
+    /// When the process was started.
+    pub started: Instant,
+    next_id: u64,
+}
+
+impl Session {
+    /// Starts `command` in `folder` with `NO_COLOR=1`, the way Winc does.
+    pub fn spawn(command: &[String], folder: &Path) -> Result<Self, String> {
+        let mut child = Command::new(&command[0])
+            .args(&command[1..])
+            .current_dir(folder)
+            .env("NO_COLOR", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("cannot start {}: {error}", command[0]))?;
+        let started = Instant::now();
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take().expect("stdout is piped");
+        let stderr = child.stderr.take().expect("stderr is piped");
+        let (sender, events) = mpsc::channel();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let event = match read_frame(&mut reader) {
+                    Ok(Some(message)) => Event::Message(message),
+                    Ok(None) => Event::Closed,
+                    Err(error) => Event::Broken(error),
+                };
+                let last = !matches!(event, Event::Message(_));
+                if sender.send(event).is_err() || last {
+                    return;
+                }
+            }
+        });
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&lines);
+        thread::spawn(move || {
+            for line in BufReader::new(stderr).split(b'\n').flatten() {
+                let line = String::from_utf8_lossy(&line).trim_end().to_owned();
+                if !line.is_empty() {
+                    sink.lock().expect("stderr lock").push(line);
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            stdin,
+            events,
+            stderr: lines,
+            started,
+            next_id: 0,
+        })
+    }
+
+    /// The process id.
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Writes `message` as one frame, adding `jsonrpc` when it is missing.
+    pub fn send(&mut self, mut message: Value) -> Result<(), String> {
+        if let Some(map) = message.as_object_mut() {
+            map.entry("jsonrpc").or_insert_with(|| json!("2.0"));
+        }
+        let body = message.to_string();
+        let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        let stdin = self.stdin.as_mut().ok_or("standard input is closed")?;
+        stdin
+            .write_all(frame.as_bytes())
+            .and_then(|()| stdin.flush())
+            .map_err(|error| format!("cannot write to the process: {error}"))
+    }
+
+    /// Sends a notification.
+    pub fn notify(&mut self, method: &str, params: Value) -> Result<(), String> {
+        self.send(json!({ "method": method, "params": params }))
+    }
+
+    /// Sends a request with a new id and returns the id.
+    pub fn request(&mut self, method: &str, params: Value) -> Result<u64, String> {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send(json!({ "id": id, "method": method, "params": params }))?;
+        Ok(id)
+    }
+
+    /// The next message of the process, or `None` when `wait` passes first. A broken frame
+    /// stream or an exit is an error.
+    pub fn recv(&mut self, wait: Duration) -> Result<Option<Value>, String> {
+        match self.events.recv_timeout(wait) {
+            Ok(Event::Message(message)) if message.is_object() => Ok(Some(message)),
+            Ok(Event::Message(message)) => {
+                Err(format!("a message is not a JSON object: {message}"))
+            }
+            Ok(Event::Broken(error)) => Err(error),
+            Ok(Event::Closed) | Err(RecvTimeoutError::Disconnected) => Err(self.exit_reason()),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+        }
+    }
+
+    /// Closes standard input and waits `grace` for the process to exit, then kills it.
+    /// Returns the exit status, or `None` when the process had to be killed.
+    pub fn exit(&mut self, grace: Duration) -> Option<ExitStatus> {
+        self.stdin = None;
+        let deadline = Instant::now() + grace;
+        loop {
+            if let Ok(Some(status)) = self.child.try_wait() {
+                return Some(status);
+            }
+            if Instant::now() >= deadline {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                return None;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The last `count` lines the process wrote to standard error.
+    pub fn stderr_tail(&self, count: usize) -> Vec<String> {
+        let lines = self.stderr.lock().expect("stderr lock");
+        lines[lines.len().saturating_sub(count)..].to_vec()
+    }
+
+    fn exit_reason(&mut self) -> String {
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => return format!("the process exited with {}", describe(status)),
+                _ if Instant::now() >= deadline => {
+                    return "the process closed standard output".to_owned();
+                }
+                _ => thread::sleep(Duration::from_millis(5)),
+            }
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The exit code of `status`, or the signal that ended the process.
+pub fn describe(status: ExitStatus) -> String {
+    match status.code() {
+        Some(code) => format!("code {code}"),
+        None => status.to_string(),
+    }
+}
+
+/// Reads one frame. `None` means the stream ended between frames.
+fn read_frame(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
+    let mut length: Option<usize> = None;
+    let mut first = true;
+    loop {
+        let mut line = Vec::new();
+        if reader
+            .read_until(b'\n', &mut line)
+            .map_err(|error| error.to_string())?
+            == 0
+        {
+            return if first {
+                Ok(None)
+            } else {
+                Err("standard output ended inside a header".to_owned())
+            };
+        }
+        first = false;
+        if line == b"\r\n" {
+            break;
+        }
+        let text = String::from_utf8_lossy(&line);
+        let text = text.strip_suffix("\r\n").unwrap_or(&text);
+        let not_a_frame = || format!("standard output holds text that is not a frame: {text:?}");
+        if !line.ends_with(b"\r\n") {
+            return Err(not_a_frame());
+        }
+        let (name, value) = text.split_once(':').ok_or_else(not_a_frame)?;
+        if name.eq_ignore_ascii_case("content-length") {
+            let value = value.trim();
+            if length.is_some() {
+                return Err("a frame has two Content-Length fields".to_owned());
+            }
+            if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(format!("Content-Length is not a number: {value:?}"));
+            }
+            length = Some(value.parse().map_err(|_| "Content-Length is too large")?);
+        }
+    }
+    let length = length.ok_or("a frame has no Content-Length")?;
+    let mut body = Vec::new();
+    reader
+        .by_ref()
+        .take(length as u64)
+        .read_to_end(&mut body)
+        .map_err(|error| error.to_string())?;
+    if body.len() < length {
+        return Err(format!(
+            "standard output ended inside a body of {length} bytes after {}",
+            body.len()
+        ));
+    }
+    let body = String::from_utf8(body).map_err(|_| "a frame body is not UTF-8".to_owned())?;
+    serde_json::from_str(&body)
+        .map(Some)
+        .map_err(|error| format!("a frame body is not JSON: {error}"))
+}
