@@ -26,20 +26,25 @@ The wizard starts with the kind of plugin and follows the branches:
   tab, the sidebar, the bottom panel, a live preview, a file viewer or no page), then the capabilities:
   an action shortcut, following open documents, completion, and the `file` and `edit` permissions.
 
-wp then writes a folder that Winc loads as it is:
+It then asks for a license and the folder, which defaults to `plugins/<name>`, the layout
+[Winc Registry](https://github.com/DEEIX-AI/winc-registry) expects. wp writes a folder that Winc loads as
+it is and that the registry accepts for declarative plugins:
 
 | File | Purpose |
 | ---- | ------- |
-| `plugin.json` | The manifest, with `$schema` set for editor completion |
+| `plugin.json` | The manifest, with `$schema` set for editor completion and the `manifestVersion`, `type` and `license` fields the registry requires |
 | `locales/en-US.json` | The texts the manifest references as `%key%` |
 | `main.py`, `main.js` or `Cargo.toml` and `src/main.rs` | A working process with a handler for every capability you picked |
 | `snippets/*.json` | An example snippet, when you picked snippets |
-| `OVERVIEW.md`, `CHANGELOG.md` | The files the official plugin repository requires |
-| `README.md` | The files explained, how to load and try the plugin, how to publish it, and links to the docs |
+| `README.md` | What the plugin does and needs, shown to users in Winc and the registry |
+| `CHANGELOG.md` | One heading per version |
+| `LICENSE` | The MIT or Apache-2.0 text. For another license the author adds the text |
+| `DEVELOPMENT.md` | The files explained, how to load and try the plugin, how to publish it, and links to the docs |
 
 The `winc` version range comes from `winc --version` when Winc is on the `PATH`. Otherwise it is
 `>=0.3.601` for declarative plugins and `>=0.3.602`, the first release with the code plugin protocol,
-for code plugins.
+for code plugins. Winc Registry lists declarative plugins only for now, so code plugins are shared as a
+ZIP or a Git URL.
 
 The process templates depend on nothing beyond the language itself, and `serde_json` for Rust. They show
 the protocol plainly: framing, requests, notifications and answers.
