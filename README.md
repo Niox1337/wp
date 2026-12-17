@@ -41,6 +41,12 @@ it is and that the registry accepts:
 | `LICENSE` | The MIT or Apache-2.0 text. For another license the author adds the text |
 | `DEVELOPMENT.md` | The files explained, how to load and try the plugin, how to publish it, and links to the docs |
 
+wp also asks which coding agent you use and writes its guide at the repository root, the folder above
+`plugins/`: `CLAUDE.md` for Claude Code, `AGENTS.md` for Codex, Cursor and other agents, or both, with
+`CLAUDE.md` importing `AGENTS.md`. The guide holds the rules for the agent's code and commits (small and
+fast code, no malicious code, no data collection, least permission, no AI co-author lines), how to use wp,
+test and publish, a map of every docs page and the reference pages. A guide that already exists is kept.
+
 The `winc` version range comes from `winc --version` when Winc is on the `PATH`. Otherwise it is
 `>=0.3.601` for declarative plugins and `>=0.3.602`, the first release with the code plugin protocol,
 for code plugins. A Rust process lives in `.winc-bin/`, where Winc puts the
@@ -59,6 +65,9 @@ The plugin docs are at <https://niox1337.github.io/winc-plugin-docs/>.
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+
+`templates/docs.md` is the documentation part of the agent guide. Refresh it from a checkout of the
+plugin docs with `python3 scripts/docs.py <docs>/content/en/docs`.
 
 The process templates live in `templates/`. A line `@@if feature` keeps the lines up to its `@@end` only
 for plugins with that feature, and `{{name}}` is replaced with the plugin name as a string literal.
