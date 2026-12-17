@@ -170,6 +170,19 @@ fn process(value: &Value, starts: &[Start]) -> (String, String, Option<String>) 
     )
 }
 
+/// The programs the manifest starts that are named plainly, sorted, with the plugin folder
+/// written as `<plugin folder>`.
+pub fn programs(project: &Project) -> Vec<String> {
+    let mut programs: Vec<String> = starts(project.manifest())
+        .into_iter()
+        .map(|start| start.program.replace("${plugin:dir}", "<plugin folder>"))
+        .filter(|program| !program.is_empty())
+        .collect();
+    programs.sort();
+    programs.dedup();
+    programs
+}
+
 /// Every program the manifest starts, from commands, language servers, formatters, fixers and
 /// the process of a code plugin.
 fn starts(manifest: &Value) -> Vec<Start> {

@@ -238,7 +238,7 @@ fn has_build_script(folder: &Path) -> bool {
 }
 
 /// A command that runs `line` through the platform shell.
-fn shell(line: &str) -> Command {
+pub fn shell(line: &str) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -5,12 +5,17 @@ mod build;
 mod check;
 mod dev;
 mod development;
+mod git;
 mod init;
 mod plugin;
 mod project;
+mod publish;
+mod release;
+mod steps;
 mod style;
 mod template;
 mod test;
+mod version;
 mod winc;
 
 use std::process::ExitCode;
@@ -23,7 +28,9 @@ fn usage() -> String {
          build [FOLDER]   Build the process of a code plugin into .winc-bin\n  \
          check [FOLDER]   Report problems in a plugin folder before it is loaded or published\n  \
          test [FOLDER]    Run the process of a code plugin against a pretend Winc\n  \
-         dev [FOLDER]     Open a separate Winc with the plugin loaded for manual testing\n\n\
+         dev [FOLDER]     Open a separate Winc with the plugin loaded for manual testing\n  \
+         release [FOLDER] Raise the version, build archives, commit, tag, push and release\n  \
+         publish [FOLDER] Register the plugin in Winc Registry or update its registration\n\n\
          {}\n  --json           Print one JSON object instead of text\n  \
          --yes            Answer yes to every confirmation\n  \
          --winc PATH      The Winc program to use\n  \
@@ -51,6 +58,8 @@ fn main() -> ExitCode {
         Some("check") => check::run(&args[1..]),
         Some("test") => test::run(&args[1..]),
         Some("dev") => dev::run(&args[1..]),
+        Some("release") => release::run(&args[1..]),
+        Some("publish") => publish::run(&args[1..]),
         Some(other) => {
             eprintln!("{} unknown command \"{other}\"\n", style::error("error:"));
             eprint!("{}", usage());

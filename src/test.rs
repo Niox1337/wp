@@ -109,7 +109,7 @@ impl Report {
         }
     }
 
-    fn failed(&self) -> usize {
+    pub fn failed(&self) -> usize {
         let failed = |checks: &[Check]| {
             checks
                 .iter()
@@ -324,6 +324,38 @@ pub fn capabilities() -> &'static Value {
     })
 }
 
+/// Plays Winc for the process of `project`. A declarative plugin has nothing to run and gets an
+/// empty report. With `text` the heading is printed and the output of the build goes to
+/// standard output.
+pub fn execute(project: &Project, text: bool) -> Result<Report, String> {
+    let mut report = Report::default();
+    if project.kind() == Kind::Declarative {
+        return Ok(report);
+    }
+    let budget = Budget::load(project)?;
+    let workspace = Workspace::open(project)?;
+    if text {
+        style::section(
+            "Test",
+            &format!(
+                "{} {} in {}",
+                project.name(),
+                project.version(),
+                build::shown(&project.folder)
+            ),
+        );
+    }
+    match build::build(project, !text) {
+        Ok(built) => {
+            report.add("builds", None);
+            smoke::run(&mut report, project, &built.command, &workspace, &budget);
+            scenario::run_all(&mut report, project, &built.command, &workspace);
+        }
+        Err(error) => report.add("builds", Some(error)),
+    }
+    Ok(report)
+}
+
 /// Runs `wp test`. `args` are the arguments after `test`.
 pub fn run(args: &[String]) -> ExitCode {
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
@@ -339,47 +371,18 @@ pub fn run(args: &[String]) -> ExitCode {
         Err(error) => return args.fail(&error),
     };
     let json = args.flag("json");
-    if project.kind() == Kind::Declarative {
-        let report = Report::default();
-        if json {
-            print_json(&project, &report);
-        } else {
-            style::section("Test", &format!("{} {}", project.name(), project.version()));
-            println!(
-                "  {}\n",
-                style::dim("Nothing to test, a declarative plugin has no process.")
-            );
-        }
+    if project.kind() == Kind::Declarative && !json {
+        style::section("Test", &format!("{} {}", project.name(), project.version()));
+        println!(
+            "  {}\n",
+            style::dim("Nothing to test, a declarative plugin has no process.")
+        );
         return ExitCode::SUCCESS;
     }
-    let budget = match Budget::load(&project) {
-        Ok(budget) => budget,
+    let report = match execute(&project, !json) {
+        Ok(report) => report,
         Err(error) => return args.fail(&error),
     };
-    let workspace = match Workspace::open(&project) {
-        Ok(workspace) => workspace,
-        Err(error) => return args.fail(&error),
-    };
-    if !json {
-        style::section(
-            "Test",
-            &format!(
-                "{} {} in {}",
-                project.name(),
-                project.version(),
-                build::shown(&project.folder)
-            ),
-        );
-    }
-    let mut report = Report::default();
-    match build::build(&project, json) {
-        Ok(built) => {
-            report.add("builds", None);
-            smoke::run(&mut report, &project, &built.command, &workspace, &budget);
-            scenario::run_all(&mut report, &project, &built.command, &workspace);
-        }
-        Err(error) => report.add("builds", Some(error)),
-    }
     if json {
         print_json(&project, &report);
     } else {

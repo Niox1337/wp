@@ -12,9 +12,11 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Value, json};
 
-use crate::args::{self, Args, Spec};
+use crate::args::{self, Spec};
 use crate::project::Project;
 use crate::{style, winc};
+
+pub use audit::{Permission, programs};
 
 const SPEC: Spec = Spec {
     usage: "wp check [FOLDER]",
@@ -59,7 +61,7 @@ pub enum Level {
 }
 
 impl Level {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Error => "error",
             Self::Warning => "warning",
@@ -119,7 +121,11 @@ impl Report {
         &mut self.0[last]
     }
 
-    fn count(&self, level: Level) -> usize {
+    pub fn findings(&self) -> &[Finding] {
+        &self.0
+    }
+
+    pub fn count(&self, level: Level) -> usize {
         self.0
             .iter()
             .filter(|finding| finding.level == level)
@@ -189,26 +195,7 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(project) => project,
         Err(error) => return args.fail(&error),
     };
-    let text = fs::read_to_string(project.folder.join("plugin.json")).unwrap_or_default();
-    let mut tree = Vec::new();
-    walk(&project.folder, "", &mut tree);
-    tree.sort_by(|a, b| a.path.cmp(&b.path));
-    let mut report = Report::default();
-    let winc_ran = winc_findings(&args, &project, &mut report);
-    let ctx = Ctx {
-        project: &project,
-        text,
-        tree,
-        winc_ran,
-    };
-    rules::registry(&ctx, &mut report);
-    rules::versions(&ctx, &mut report);
-    rules::locales(&ctx, &mut report);
-    rules::files(&ctx, &mut report);
-    rules::patterns(&ctx, &mut report);
-    rules::code(&ctx, &mut report);
-    scan::run(&ctx, &mut report);
-    let permissions = audit::permissions(&project);
+    let (report, permissions) = inspect(&project, args.winc().as_deref());
     let errors = report.count(Level::Error);
     let warnings = report.count(Level::Warning);
     let notes = report.count(Level::Note);
@@ -218,7 +205,7 @@ pub fn run(args: &[String]) -> ExitCode {
             json!({
                 "plugin": project.id(),
                 "findings": report.0.iter().map(finding_json).collect::<Vec<_>>(),
-                "permissions": permissions.iter().map(audit::Permission::json).collect::<Vec<_>>(),
+                "permissions": permissions.iter().map(Permission::json).collect::<Vec<_>>(),
                 "errors": errors,
                 "warnings": warnings,
             })
@@ -238,6 +225,32 @@ pub fn run(args: &[String]) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// Runs every check on `project`. `winc` is the Winc program for its own checks, found in the
+/// usual places when `None`.
+pub fn inspect(project: &Project, winc: Option<&Path>) -> (Report, Vec<Permission>) {
+    let text = fs::read_to_string(project.folder.join("plugin.json")).unwrap_or_default();
+    let mut tree = Vec::new();
+    walk(&project.folder, "", &mut tree);
+    tree.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut report = Report::default();
+    let winc_ran = winc_findings(winc, project, &mut report);
+    let ctx = Ctx {
+        project,
+        text,
+        tree,
+        winc_ran,
+    };
+    rules::registry(&ctx, &mut report);
+    rules::versions(&ctx, &mut report);
+    rules::locales(&ctx, &mut report);
+    rules::files(&ctx, &mut report);
+    rules::patterns(&ctx, &mut report);
+    rules::code(&ctx, &mut report);
+    scan::run(&ctx, &mut report);
+    let permissions = audit::permissions(project);
+    (report, permissions)
 }
 
 /// Collects the files under `folder` into `out`, skipping the vendored folders. Links are
@@ -269,9 +282,8 @@ fn walk(folder: &Path, prefix: &str, out: &mut Vec<Entry>) {
 }
 
 /// Runs the checks of Winc and adds its findings. Returns whether they ran.
-fn winc_findings(args: &Args, project: &Project, report: &mut Report) -> bool {
-    let run =
-        winc::find(args.winc().as_deref()).and_then(|winc| winc::check(&winc, &project.folder));
+fn winc_findings(winc: Option<&Path>, project: &Project, report: &mut Report) -> bool {
+    let run = winc::find(winc).and_then(|winc| winc::check(&winc, &project.folder));
     let (status, text) = match run {
         Ok(result) => result,
         Err(error) => {
@@ -352,7 +364,7 @@ fn finding_json(finding: &Finding) -> Value {
     value
 }
 
-fn print(report: &Report, permissions: &[audit::Permission]) {
+fn print(report: &Report, permissions: &[Permission]) {
     let sections = [
         (
             Level::Error,
