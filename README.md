@@ -1,0 +1,59 @@
+# wp
+
+A guided command-line tool for writing [Winc](https://github.com/DEEIX-AI/Winc) plugins. It asks one
+question at a time and explains each step, so a first plugin takes minutes, not an afternoon of reading.
+
+## Install
+
+```bash
+cargo install --path .
+```
+
+wp is a single binary with no runtime dependencies.
+
+## wp init
+
+```bash
+wp init [FOLDER]
+```
+
+The wizard starts with the kind of plugin and follows the branches:
+
+- **Declarative** plugins are a manifest only. Pick any of a command that runs a program (with a
+  toolbar, tab bar or status bar button and a shortcut), snippets, a formatter, a language server and
+  file extensions for an existing language.
+- **Code** plugins also run a process you write. Pick Python, Node.js or Rust, where the page goes (a
+  tab, the sidebar, the bottom panel, a live preview, a file viewer or no page), then the capabilities:
+  an action shortcut, following open documents, completion, and the `file` and `edit` permissions.
+
+wp then writes a folder that Winc loads as it is:
+
+| File | Purpose |
+| ---- | ------- |
+| `plugin.json` | The manifest, with `$schema` set for editor completion |
+| `locales/en-US.json` | The texts the manifest references as `%key%` |
+| `main.py`, `main.js` or `Cargo.toml` and `src/main.rs` | A working process with a handler for every capability you picked |
+| `snippets/*.json` | An example snippet, when you picked snippets |
+| `OVERVIEW.md`, `CHANGELOG.md` | The files the official plugin repository requires |
+| `README.md` | The files explained, how to load and try the plugin, how to publish it, and links to the docs |
+
+The `winc` version range comes from `winc --version` when Winc is on the `PATH`. Otherwise it is
+`>=0.3.601` for declarative plugins and `>=0.3.602`, the first release with the code plugin protocol,
+for code plugins.
+
+The process templates depend on nothing beyond the language itself, and `serde_json` for Rust. They show
+the protocol plainly: framing, requests, notifications and answers.
+
+## Documentation
+
+The plugin docs are at <https://niox1337.github.io/winc-plugin-docs/>.
+
+## Development
+
+```bash
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+The process templates live in `templates/`. A line `@@if feature` keeps the lines up to its `@@end` only
+for plugins with that feature, and `{{name}}` is replaced with the plugin name as a string literal.
