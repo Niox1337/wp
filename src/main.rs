@@ -11,6 +11,7 @@ mod git;
 mod guide;
 mod init;
 mod locale;
+mod pack;
 mod plugin;
 mod project;
 mod publish;
@@ -36,6 +37,7 @@ fn usage() -> String {
          dev [FOLDER]     Open a separate Winc with the plugin loaded for manual testing\n  \
          locale [FOLDER]  List, add, fill, export and import the languages of a plugin\n  \
          explain TERM     Say what a field, permission, check code or error code means\n  \
+         pack [FOLDER]    Pack the plugin into an archive and check it\n  \
          release [FOLDER] Raise the version, build archives, commit, tag, push and release\n  \
          publish [FOLDER] Register the plugin in Winc Registry, change its registration or show its status\n  \
          guide            Write or refresh the guide for coding agents at the repository root\n  \
@@ -71,6 +73,7 @@ fn main() -> ExitCode {
         Some("dev") => dev::run(&args[1..]),
         Some("locale") => locale::run(&args[1..]),
         Some("explain") => explain::run(&args[1..]),
+        Some("pack") => pack::run(&args[1..]),
         Some("release") => release::run(&args[1..]),
         Some("publish") => publish::run(&args[1..]),
         Some("guide") => guide::run(&args[1..]),

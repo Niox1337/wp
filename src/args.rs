@@ -106,6 +106,11 @@ fn read(spec: &Spec, args: &[String]) -> Result<Args, String> {
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
+        let arg = if arg == "-o" && spec.flags.iter().any(|(name, _)| *name == "output") {
+            "--output"
+        } else {
+            arg
+        };
         let Some(flag) = arg.strip_prefix("--").filter(|flag| !flag.is_empty()) else {
             if arg.len() > 1
                 && arg.starts_with('-')
@@ -113,7 +118,7 @@ fn read(spec: &Spec, args: &[String]) -> Result<Args, String> {
             {
                 return Err(format!("unknown flag \"{arg}\""));
             }
-            parsed.positionals.push(arg.clone());
+            parsed.positionals.push(arg.to_owned());
             continue;
         };
         let (name, inline) = match flag.split_once('=') {

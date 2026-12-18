@@ -96,3 +96,22 @@ pub fn check(winc: &Path, folder: &Path) -> Result<(ExitStatus, String), String>
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     Ok((output.status, text))
 }
+
+/// Runs `winc plugin pack` on `folder` in English, writing the archive to `output`. Returns the
+/// output of Winc when it failed.
+pub fn pack(winc: &Path, folder: &Path, output: &Path) -> Result<(), String> {
+    let result = Command::new(winc)
+        .args(["plugin", "pack"])
+        .arg(folder)
+        .arg("-o")
+        .arg(output)
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|error| format!("cannot run {}: {error}", winc.display()))?;
+    if result.status.success() {
+        return Ok(());
+    }
+    let mut text = String::from_utf8_lossy(&result.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&result.stderr));
+    Err(format!("winc plugin pack failed:\n{}", text.trim_end()))
+}

@@ -637,8 +637,16 @@ fn referenced(manifest: &Value) -> Vec<(Referenced, String)> {
     found
 }
 
+/// The paths the manifest points to with a path, see [`referenced`].
+pub fn referenced_paths(manifest: &Value) -> Vec<String> {
+    referenced(manifest)
+        .into_iter()
+        .map(|(_, path)| path)
+        .collect()
+}
+
 /// The reason a path breaks the path rules, or `None`.
-fn path_problem(path: &str) -> Option<&'static str> {
+pub fn path_problem(path: &str) -> Option<&'static str> {
     if path.starts_with('/') {
         return Some("is absolute");
     }

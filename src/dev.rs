@@ -1,5 +1,7 @@
 //! `wp dev`: opens a separate Winc with the plugin loaded for manual testing.
 
+mod install;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
@@ -16,9 +18,18 @@ use crate::project::{Kind, Project};
 use crate::{style, winc};
 
 const SPEC: Spec = Spec {
-    usage: "wp dev [FOLDER] [--fresh] [--approve] [--watch]",
+    usage: "wp dev [FOLDER] [--fresh] [--approve] [--watch] [--as-user [--from OLDER.zip]] \
+            [--locale TAG] [--theme NAME]",
     positionals: 1,
-    flags: &[("fresh", false), ("approve", false), ("watch", false)],
+    flags: &[
+        ("fresh", false),
+        ("approve", false),
+        ("watch", false),
+        ("as-user", false),
+        ("from", true),
+        ("locale", true),
+        ("theme", true),
+    ],
     help,
 };
 
@@ -39,9 +50,17 @@ fn help() -> String {
             ),
             (
                 "Flags",
-                "--approve    Grant the permissions of the plugin in that profile\n\
-                 --fresh      Start from an empty profile\n\
-                 --watch      Rebuild when a file of the plugin changes",
+                "--approve        Grant the permissions of the plugin in that profile\n\
+                 --fresh          Start from an empty profile\n\
+                 --watch          Rebuild when a file of the plugin changes\n\
+                 --as-user        Pack the plugin and install the archive as an installed plugin that is not\n\
+                 \x20                approved, so the approval dialog shows as it does to users. Not with\n\
+                 \x20                --watch or --approve\n\
+                 --from OLDER.zip With --as-user, install that older archive as approved first, then pick the\n\
+                 \x20                new archive in the Add Plugin menu of that Winc to see the update\n\
+                 --locale TAG     The interface language of that Winc: auto, en-US, zh-CN or zh-Hant\n\
+                 --theme NAME     The theme of that Winc: light, dark or the id of a built-in theme such as\n\
+                 \x20                winc-night or sky",
             ),
         ],
     )
@@ -59,6 +78,31 @@ const SKIPPED: [&str; 6] = [
     ".wp",
     "__pycache__",
 ];
+
+/// The ids of the built-in themes with a dark appearance and with a light one.
+const DARK_THEMES: [&str; 8] = [
+    "winc-night",
+    "winc-slate",
+    "ink",
+    "ember",
+    "midnight",
+    "dusk",
+    "veil-night",
+    "veil-umber",
+];
+const LIGHT_THEMES: [&str; 8] = [
+    "winc-day",
+    "winc-paper",
+    "sky",
+    "paper",
+    "vermilion",
+    "mist",
+    "veil-snow",
+    "veil-linen",
+];
+
+/// The interface languages Winc offers, besides following the system with `auto`.
+const LOCALES: [&str; 4] = ["auto", "en-US", "zh-CN", "zh-Hant"];
 
 /// The extension of the sample file for common languages.
 const EXTENSIONS: &[(&str, &str)] = &[
@@ -190,6 +234,14 @@ pub fn run(args: &[String]) -> ExitCode {
 fn start(args: &Args) -> Result<ExitCode, String> {
     let project = Project::open(args.positionals.first().map(Path::new))?;
     let winc = winc::find(args.winc().as_deref())?;
+    let as_user = args.flag("as-user");
+    if as_user && (args.flag("watch") || args.flag("approve")) {
+        return Err("--as-user cannot be used with --watch or --approve".to_owned());
+    }
+    if args.value("from").is_some() && !as_user {
+        return Err("--from needs --as-user".to_owned());
+    }
+    let appearance = appearance(args)?;
     let json = args.flag("json");
     if !json {
         style::section(
@@ -202,7 +254,7 @@ fn start(args: &Args) -> Result<ExitCode, String> {
             ),
         );
     }
-    build::build(&project, json)?;
+    let built = build::build(&project, json)?;
 
     let ignored = ignore_profile(&project.root);
     let root = project.root.join(".wp/profile");
@@ -216,7 +268,16 @@ fn start(args: &Args) -> Result<ExitCode, String> {
     }
     let profile = Profile::new(&root);
     profile.create()?;
+    let installed = if as_user {
+        let from = args.value("from").map(Path::new);
+        Some(install::run(&project, &winc, &profile, &built, from)?)
+    } else {
+        None
+    };
     update_json(&profile.config_file(), |config| {
+        for (key, value) in &appearance {
+            config.insert((*key).to_owned(), Value::String(value.clone()));
+        }
         let plugins = entry(config, "plugins")?;
         plugins.insert("enabled".to_owned(), Value::Bool(true));
         let folder = Value::String(project.folder.to_string_lossy().into_owned());
@@ -224,6 +285,16 @@ fn start(args: &Args) -> Result<ExitCode, String> {
             .entry("dev")
             .or_insert_with(|| Value::Array(Vec::new()));
         let dev = dev.as_array_mut().ok_or("plugins.dev is not a list")?;
+        if let Some(installed) = &installed {
+            dev.retain(|item| *item != folder);
+            let active = entry(plugins, "active")?;
+            if installed.updating {
+                active.insert(project.id().to_owned(), Value::Bool(true));
+            } else {
+                active.remove(project.id());
+            }
+            return Ok(());
+        }
         if !dev.contains(&folder) {
             dev.push(folder);
         }
@@ -256,10 +327,19 @@ fn start(args: &Args) -> Result<ExitCode, String> {
                 "winc": winc,
                 "profile": root,
                 "project": open,
+                "archive": installed.as_ref().map(|installed| &installed.archive),
             })
         );
     } else {
-        report(args, &project, &winc, &root, &open, ignored);
+        report(
+            args,
+            &project,
+            &winc,
+            &root,
+            &open,
+            ignored,
+            installed.as_ref(),
+        );
     }
     let mut command = Command::new(&winc);
     command
@@ -285,7 +365,15 @@ fn start(args: &Args) -> Result<ExitCode, String> {
 }
 
 /// Prints where everything is and how to stop.
-fn report(args: &Args, project: &Project, winc: &Path, root: &Path, open: &Path, ignored: bool) {
+fn report(
+    args: &Args,
+    project: &Project,
+    winc: &Path,
+    root: &Path,
+    open: &Path,
+    ignored: bool,
+    installed: Option<&install::Installed>,
+) {
     let line = |label: &str, path: &Path| {
         println!(
             "  {} {}",
@@ -297,6 +385,9 @@ fn report(args: &Args, project: &Project, winc: &Path, root: &Path, open: &Path,
     line("Winc", winc);
     line("Profile", root);
     line("Project", open);
+    if let Some(installed) = installed {
+        line("Archive", &installed.archive);
+    }
     if ignored {
         println!(
             "\n  {} added {} to {}",
@@ -310,11 +401,24 @@ fn report(args: &Args, project: &Project, winc: &Path, root: &Path, open: &Path,
         "\n  {}",
         style::dim("This Winc has its own settings, your own Winc is not touched.")
     );
-    if !args.flag("approve") {
-        println!(
+    match installed {
+        Some(installed) if installed.updating => println!(
+            "  {}",
+            style::dim(
+                "The older version is installed and approved. In Settings, Plugins, choose \"Choose ZIP Archive\" in the \"Add Plugin\" menu and pick the archive to see the update."
+            )
+        ),
+        Some(_) => println!(
+            "  {}",
+            style::dim(
+                "The plugin is installed from its archive and not approved. Turn it on in the plugin settings to see the approval dialog."
+            )
+        ),
+        None if !args.flag("approve") => println!(
             "  {}",
             style::dim("Turn the plugin on in the plugin settings and approve its permissions.")
-        );
+        ),
+        None => {}
     }
     println!(
         "  {}",
@@ -327,6 +431,41 @@ fn report(args: &Args, project: &Project, winc: &Path, root: &Path, open: &Path,
         style::dim("Close the Winc window or press Ctrl-C to stop.")
     );
     println!();
+}
+
+/// The config keys that `--locale` and `--theme` set, with their values.
+fn appearance(args: &Args) -> Result<Vec<(&'static str, String)>, String> {
+    let mut keys = Vec::new();
+    if let Some(locale) = args.value("locale") {
+        if !LOCALES.contains(&locale) {
+            return Err(format!(
+                "\"{locale}\" is not a language, use {}",
+                LOCALES.join(", ")
+            ));
+        }
+        keys.push(("language", locale.to_owned()));
+    }
+    if let Some(theme) = args.value("theme") {
+        if matches!(theme, "light" | "dark") {
+            keys.push(("theme", theme.to_owned()));
+        } else if let Some((appearance, key)) = [
+            ("dark", "darkTheme", &DARK_THEMES),
+            ("light", "lightTheme", &LIGHT_THEMES),
+        ]
+        .iter()
+        .find_map(|(appearance, key, names)| names.contains(&theme).then_some((appearance, key)))
+        {
+            keys.push(("theme", (*appearance).to_owned()));
+            keys.push((key, theme.to_owned()));
+        } else {
+            let names = [&LIGHT_THEMES, &DARK_THEMES].map(|names| names.join(", "));
+            return Err(format!(
+                "\"{theme}\" is not a theme, use light, dark or one of {}, {}",
+                names[0], names[1]
+            ));
+        }
+    }
+    Ok(keys)
 }
 
 /// Adds `.wp/` to the `.gitignore` of the repository root when git does not ignore the profile
