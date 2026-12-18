@@ -24,10 +24,12 @@ pub struct Hint {
     pub page: &'static str,
 }
 
-/// Lines to add to the entry file, after the line `after`.
+/// Lines to add to the entry file between the lines `after` and the line `before`.
 pub struct Hunk {
-    after: Option<String>,
+    /// The lines from the last one with a letter or digit up to the place.
+    after: Vec<String>,
     lines: Vec<String>,
+    before: Option<String>,
 }
 
 pub enum Handler {
@@ -67,7 +69,7 @@ pub fn build(project: &Project, hint: &Hint) -> Handler {
     let new = template::expand(text, &after, &vars);
     let old: Vec<&str> = old.lines().collect();
     let mut hunks: Vec<Hunk> = Vec::new();
-    let mut last: Option<&str> = None;
+    let mut last: Vec<&str> = Vec::new();
     let mut seen = 0;
     let mut open = false;
     for line in new.lines() {
@@ -75,13 +77,19 @@ pub fn build(project: &Project, hint: &Hint) -> Handler {
             seen += 1;
             open = false;
             if !line.trim().is_empty() {
-                last = Some(line);
+                if line.contains(char::is_alphanumeric) {
+                    last.clear();
+                }
+                last.push(line);
             }
         } else {
             if !open {
                 hunks.push(Hunk {
-                    after: last.map(str::to_owned),
+                    after: last.iter().map(|line| (*line).to_owned()).collect(),
                     lines: Vec::new(),
+                    before: (old[seen..].iter())
+                        .find(|line| !line.trim().is_empty())
+                        .map(|line| (*line).to_owned()),
                 });
                 open = true;
             }
@@ -164,7 +172,7 @@ impl Handler {
         match self {
             Self::Template { file, hunks, page } => json!({
                 "file": file,
-                "add": hunks.iter().map(|hunk| json!({ "after": hunk.after, "lines": hunk.lines })).collect::<Vec<_>>(),
+                "add": hunks.iter().map(|hunk| json!({ "after": hunk.after, "lines": hunk.lines, "before": hunk.before })).collect::<Vec<_>>(),
                 "docs": docs_url(page),
             }),
             Self::Docs { methods, page } => json!({
@@ -186,8 +194,8 @@ impl Handler {
                 );
                 for hunk in hunks {
                     println!();
-                    if let Some(after) = &hunk.after {
-                        println!("  {}", style::dim(&format!("  {after}")));
+                    for line in &hunk.after {
+                        println!("  {}", style::dim(&format!("  {line}")));
                     }
                     for line in &hunk.lines {
                         let line = if line.is_empty() {
@@ -196,6 +204,9 @@ impl Handler {
                             format!("+ {line}")
                         };
                         println!("  {}", style::ok(&line));
+                    }
+                    if let Some(line) = &hunk.before {
+                        println!("  {}", style::dim(&format!("  {line}")));
                     }
                 }
                 println!();

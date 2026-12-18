@@ -361,7 +361,9 @@ impl Plugin {
             .into_iter()
             .map(|file| {
                 let text = if file.template {
+                    // rustfmt writes a struct without fields on one line.
                     crate::template::expand(file.text, &features, &vars)
+                        .replace("struct Plugin {\n}\n", "struct Plugin {}\n")
                 } else {
                     file.text.to_owned()
                 };

@@ -52,7 +52,6 @@ fn notify(method: &str, params: Value) {
 @@end
 
 #[derive(Default)]
-@@if page|documents
 struct Plugin {
 @@if page
     /// Open page instances by tab number, with the parameters of `winc/pageOpened`.
@@ -71,12 +70,6 @@ struct Plugin {
     next_id: u64,
 @@end
 }
-@@end
-@@if !page
-@@if !documents
-struct Plugin {}
-@@end
-@@end
 
 impl Plugin {
 @@if viewer

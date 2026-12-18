@@ -1,7 +1,7 @@
 //! Expansion of the entry file templates in `templates/`.
 //!
 //! A line `@@if a|b` keeps the lines up to the matching `@@end` only when one of the listed
-//! features is on. A feature written as `!a` counts when `a` is off. Blocks can nest. `{{key}}` is replaced with the value of `key`.
+//! features is on. Blocks can nest. `{{key}}` is replaced with the value of `key`.
 
 /// Expands `template` with the features that are on and the values of the placeholders.
 pub fn expand(template: &str, features: &[&str], vars: &[(&str, &str)]) -> String {
@@ -11,11 +11,9 @@ pub fn expand(template: &str, features: &[&str], vars: &[(&str, &str)]) -> Strin
     for line in template.lines() {
         let trimmed = line.trim();
         if let Some(condition) = trimmed.strip_prefix("@@if ") {
-            let on = condition.split('|').map(str::trim).any(|feature| {
-                feature
-                    .strip_prefix('!')
-                    .map_or(features.contains(&feature), |off| !features.contains(&off))
-            });
+            let on = condition
+                .split('|')
+                .any(|feature| features.contains(&feature.trim()));
             stack.push(on);
             continue;
         }
@@ -45,7 +43,5 @@ mod tests {
             "a\n@@if page\nb {{name}}\n@@if action\nc\n@@end\n@@end\n@@if x|action\nd\n@@end\n";
         assert_eq!(expand(template, &["page"], &[("name", "N")]), "a\nb N\n");
         assert_eq!(expand(template, &["action"], &[]), "a\nd\n");
-        assert_eq!(expand("@@if !page\na\n@@end\n", &["page"], &[]), "");
-        assert_eq!(expand("@@if !page\na\n@@end\n", &[], &[]), "a\n");
     }
 }
