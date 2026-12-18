@@ -23,6 +23,7 @@ const SPEC: Spec = Spec {
     usage: "wp test [FOLDER]",
     positionals: 1,
     flags: &[],
+    help,
 };
 
 /// What the process of a code plugin is held to when `wp.toml` says nothing.
@@ -34,36 +35,46 @@ const DEFAULT_BUDGET: Budget = Budget {
 };
 
 fn help() -> String {
-    format!(
-        "{} play Winc for the process of a code plugin and report how it behaves\n\n\
-         {}\n  wp test [FOLDER]\n\n\
-         {}\n  \
-         The plugin is built like wp build, started, and sent winc/initialize. Then wp opens each\n  \
-         page, waits for its render, checks the nodes, clicks every button and closes the page. It\n  \
-         opens, changes and closes a document and asks for completion when the manifest follows\n  \
-         documents or completes, sends every main: action, answers an unknown request, and asks the\n  \
-         process to exit. Requests of the process for winc/readFile are answered from\n  \
-         tests/<plugin folder>/project when it exists, otherwise from a temporary folder.\n\n\
-         {}\n  \
-         Every *.json in <repository root>/tests/<plugin folder>/ is a scenario run against a\n  \
-         fresh process after winc/initialize:\n\n    \
-         {{ \"name\": \"hello\", \"steps\": [\n      \
-         {{ \"send\": {{ \"method\": \"winc/pageOpened\", \"params\": {{ \"page\": \"main\", \"tab\": 1 }} }} }},\n      \
-         {{ \"expect\": {{ \"method\": \"winc/render\", \"params\": {{ \"tab\": 1, \"nodes\": \"$any\" }} }} }}\n    \
-         ] }}\n\n  \
-         send writes a message (jsonrpc is added when missing). expect takes the next message of the\n  \
-         process and passes when it has every given field, where \"$any\" matches any value and arrays\n  \
-         must match in length. The process gets 5 seconds to send it.\n\n\
-         {}\n  \
-         Startup 1000 ms, slowest answer 250 ms, memory 200 MB and idle CPU 50 ms in one second.\n  \
-         Change them in the wp.toml at the repository root:\n\n    \
-         [plugins.<plugin folder>.budget]\n    \
-         startup_ms = 1000\n    answer_ms = 250\n    memory_mb = 200\n    idle_cpu_ms = 50\n",
-        style::accent("wp test"),
-        style::bold("Usage"),
-        style::bold("Smoke run"),
-        style::bold("Scenarios"),
-        style::bold("Budget"),
+    args::help(
+        "wp test",
+        "play Winc for the process of a code plugin and report how it behaves",
+        SPEC.usage,
+        &[
+            (
+                "Smoke run",
+                "The plugin is built like wp build, started, and sent winc/initialize. Then wp opens each\n\
+                 page, waits for its render, checks the nodes, clicks every button and closes the page. It\n\
+                 opens, changes and closes a document and asks for completion when the manifest follows\n\
+                 documents or completes, sends every main: action, answers an unknown request, and asks the\n\
+                 process to exit. Requests of the process for winc/readFile are answered from\n\
+                 tests/<plugin folder>/project when it exists, otherwise from a temporary folder.",
+            ),
+            (
+                "Scenarios",
+                "Every *.json in <repository root>/tests/<plugin folder>/ is a scenario run against a\n\
+                 fresh process after winc/initialize:\n\
+                 \n\
+                 \x20 { \"name\": \"hello\", \"steps\": [\n\
+                 \x20   { \"send\": { \"method\": \"winc/pageOpened\", \"params\": { \"page\": \"main\", \"tab\": 1 } } },\n\
+                 \x20   { \"expect\": { \"method\": \"winc/render\", \"params\": { \"tab\": 1, \"nodes\": \"$any\" } } }\n\
+                 \x20 ] }\n\
+                 \n\
+                 send writes a message (jsonrpc is added when missing). expect takes the next message of the\n\
+                 process and passes when it has every given field, where \"$any\" matches any value and arrays\n\
+                 must match in length. The process gets 5 seconds to send it.",
+            ),
+            (
+                "Budget",
+                "Startup 1000 ms, slowest answer 250 ms, memory 200 MB and idle CPU 50 ms in one second.\n\
+                 Change them in the wp.toml at the repository root:\n\
+                 \n\
+                 \x20 [plugins.<plugin folder>.budget]\n\
+                 \x20 startup_ms = 1000\n\
+                 \x20 answer_ms = 250\n\
+                 \x20 memory_mb = 200\n\
+                 \x20 idle_cpu_ms = 50",
+            ),
+        ],
     )
 }
 
@@ -358,10 +369,6 @@ pub fn execute(project: &Project, text: bool) -> Result<Report, String> {
 
 /// Runs `wp test`. `args` are the arguments after `test`.
 pub fn run(args: &[String]) -> ExitCode {
-    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
-        print!("{}", help());
-        return ExitCode::SUCCESS;
-    }
     let args = match args::parse(&SPEC, args) {
         Ok(args) => args,
         Err(code) => return code,

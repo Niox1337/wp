@@ -25,10 +25,11 @@ well, as do the archives on the GitHub releases page.
 | `wp release [FOLDER]` | Bumps the version, packages prebuilt programs, tags and creates the GitHub release |
 | `wp publish [FOLDER]` | Opens the registration pull request in the Winc Registry |
 
-Without a folder, a command works on the plugin in the current folder or the only one in `plugins/`.
-Every command takes `--json` for one JSON object on standard output, `--yes` to answer every question
-with its default, and `--winc PATH` to pick the Winc program, which is otherwise the `WINC` variable,
-`winc` on the `PATH` or the installed app. Every step that leaves the machine asks first.
+`wp <command> --help` explains a command and its flags. Without a folder, a command works on the plugin in
+the current folder or the only one in `plugins/`. Every command takes `--json` for one JSON object on
+standard output, `--yes` to answer every question with its default, and `--winc PATH` to pick the Winc
+program, which is otherwise the `WINC` variable, `winc` on the `PATH` or the installed app. Every step
+that leaves the machine asks first.
 
 ## wp init
 

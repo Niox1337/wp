@@ -31,7 +31,39 @@ const SPEC: Spec = Spec {
         ("platforms", true),
         ("dry-run", false),
     ],
+    help,
 };
+
+fn help() -> String {
+    args::help(
+        "wp release",
+        "raise the version, package the programs, tag and release",
+        SPEC.usage,
+        &[
+            (
+                "What it does",
+                "Needs a clean working tree on the default branch. Writes the version into plugin.json,\n\
+                 Cargo.toml and package.json, adds a CHANGELOG.md section, and runs wp check and wp test. For a\n\
+                 compiled process it packs one archive per platform and fills in main.binaries. Then it commits,\n\
+                 tags and asks before it pushes and creates the GitHub release.",
+            ),
+            (
+                "Flags",
+                "--version X.Y.Z            The version to release\n\
+                 --bump patch|minor|major   Raise the current version (default: patch)\n\
+                 --artifacts DIR            Programs built on other machines, one file per platform key, such\n\
+                 \x20                          as macos-arm64 or windows-x64.exe\n\
+                 --platforms KEYS           The platform keys to release, separated by commas (default: those\n\
+                 \x20                          in main.binaries, otherwise all that the plugin supports)\n\
+                 --dry-run                  Print the steps without carrying them out",
+            ),
+            (
+                "With --yes",
+                "Nothing is asked, so it also pushes and creates the release.",
+            ),
+        ],
+    )
+}
 
 /// The program of one `main.binaries` key.
 struct Target {

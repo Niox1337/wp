@@ -18,6 +18,29 @@ pub struct Spec {
     pub positionals: usize,
     /// The flags of the command besides the global ones, with whether each takes a value.
     pub flags: &'static [(&'static str, bool)],
+    /// The text of `--help`.
+    pub help: fn() -> String,
+}
+
+/// The text of `--help` of one command: what it does, its usage line, `sections` as headings
+/// with their text, and the options every command takes.
+pub fn help(command: &str, summary: &str, usage: &str, sections: &[(&str, &str)]) -> String {
+    const OPTIONS: &str = "--json       Print one JSON object on standard output\n\
+                           --yes        Answer every question with its default\n\
+                           --winc PATH  The Winc program to use\n\
+                           -h, --help   Show this help";
+    let mut text = format!("{} {summary}\n", style::accent(command));
+    let sections = [("Usage", usage)]
+        .into_iter()
+        .chain(sections.iter().copied());
+    for (title, body) in sections.chain([("Options", OPTIONS)]) {
+        text.push_str(&format!("\n{}\n", style::bold(title)));
+        for line in body.lines() {
+            text.push_str(format!("  {line}").trim_end());
+            text.push('\n');
+        }
+    }
+    text
 }
 
 /// The arguments of one command.
@@ -58,9 +81,13 @@ impl Args {
     }
 }
 
-/// Parses the arguments after the command name. A mistake is printed with the usage line and
-/// ends in the exit code 2.
+/// Parses the arguments after the command name. `--help` prints the help and ends in the exit
+/// code 0. A mistake is printed with the usage line and ends in the exit code 2.
 pub fn parse(spec: &Spec, args: &[String]) -> Result<Args, ExitCode> {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        print!("{}", (spec.help)());
+        return Err(ExitCode::SUCCESS);
+    }
     read(spec, args).map_err(|message| {
         eprintln!(
             "{} {message}\n\n{} {}",

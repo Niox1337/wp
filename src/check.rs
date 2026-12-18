@@ -22,7 +22,25 @@ const SPEC: Spec = Spec {
     usage: "wp check [FOLDER]",
     positionals: 1,
     flags: &[],
+    help,
 };
+
+fn help() -> String {
+    args::help(
+        "wp check",
+        "report problems in a plugin before it is loaded or published",
+        SPEC.usage,
+        &[(
+            "What it does",
+            "Runs winc plugin check when Winc is found, then checks the registry rules, the versions in\n\
+                 plugin.json, the process manifest and CHANGELOG.md, locale keys, paths, and the dependencies of\n\
+                 a process that runs from source. Explains what each permission allows, and looks for network\n\
+                 use, telemetry, code loaded at run time, shell subprocesses, minified source and secrets.\n\
+                 \n\
+                 The exit code is 1 when there are errors. Warnings do not change it.",
+        )],
+    )
+}
 
 /// The address the docs pages named by findings are relative to.
 const DOCS: &str = "https://niox1337.github.io/winc-plugin-docs/docs/";

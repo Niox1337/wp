@@ -24,7 +24,7 @@ fn usage() -> String {
     format!(
         "{} a guided tool for writing Winc plugins\n\n\
          {}\n  wp <command>\n\n\
-         {}\n  init [FOLDER]    Ask about a new plugin step by step and write its folder\n  \
+         {}\n  init             Ask about a new plugin step by step and write it into plugins/\n  \
          build [FOLDER]   Build the process of a code plugin into .winc-bin\n  \
          check [FOLDER]   Report problems in a plugin folder before it is loaded or published\n  \
          test [FOLDER]    Run the process of a code plugin against a pretend Winc\n  \
@@ -34,7 +34,9 @@ fn usage() -> String {
          {}\n  --json           Print one JSON object instead of text\n  \
          --yes            Answer yes to every confirmation\n  \
          --winc PATH      The Winc program to use\n  \
-         -h, --help       Show this help\n  -V, --version    Show the version\n",
+         -h, --help       Show this help\n  -V, --version    Show the version\n\n\
+         Without FOLDER a command uses the plugin in the current folder, or the only one in plugins/.\n\
+         Run wp <command> --help for what a command does and its options.\n",
         style::accent("wp"),
         style::bold("Usage"),
         style::bold("Commands"),

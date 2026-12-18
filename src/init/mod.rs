@@ -53,14 +53,11 @@ const SPEC: Spec = Spec {
         ("capabilities", true),
         ("documents-languages", true),
     ],
+    help: help::text,
 };
 
 /// Runs the wizard. `args` are the arguments after `init`.
 pub fn run(args: &[String]) -> ExitCode {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        print!("{}", help::text());
-        return ExitCode::SUCCESS;
-    }
     let args = match args::parse(&SPEC, args) {
         Ok(args) => args,
         Err(code) => return code,

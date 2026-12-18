@@ -21,7 +21,32 @@ const SPEC: Spec = Spec {
     usage: "wp publish [FOLDER] [--dry-run]",
     positionals: 1,
     flags: &[("dry-run", false)],
+    help,
 };
+
+fn help() -> String {
+    args::help(
+        "wp publish",
+        "register the plugin in Winc Registry or update its registration",
+        SPEC.usage,
+        &[
+            (
+                "What it does",
+                "Needs the plugin in plugins/<folder> of a public GitHub repository, committed and pushed to the\n\
+                 default branch. Runs wp check and wp test, prints the registration file and the pull request,\n\
+                 and asks before it forks the registry and opens the pull request.",
+            ),
+            (
+                "Flags",
+                "--dry-run    Print the steps without carrying them out",
+            ),
+            (
+                "With --yes",
+                "Nothing is asked, so it also opens the pull request.",
+            ),
+        ],
+    )
+}
 
 /// The registry that registrations go to.
 const REGISTRY: &str = "DEEIX-AI/winc-registry";

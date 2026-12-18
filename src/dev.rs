@@ -19,7 +19,33 @@ const SPEC: Spec = Spec {
     usage: "wp dev [FOLDER] [--fresh] [--approve] [--watch]",
     positionals: 1,
     flags: &[("fresh", false), ("approve", false), ("watch", false)],
+    help,
 };
+
+fn help() -> String {
+    args::help(
+        "wp dev",
+        "open a separate Winc with the plugin loaded for manual testing",
+        SPEC.usage,
+        &[
+            (
+                "What it does",
+                "Builds the plugin and opens a Winc whose settings, state and cache live in .wp/profile at the\n\
+                 repository root. It opens tests/<plugin folder>/project, or a sample project wp writes.\n\
+                 \n\
+                 Winc rereads the manifest and the locale files on save. After a change to the process, run\n\
+                 \"<name>: Restart Process\" in the command palette. \"<name>: Show Output\" shows what the process\n\
+                 writes to standard error.",
+            ),
+            (
+                "Flags",
+                "--approve    Grant the permissions of the plugin in that profile\n\
+                 --fresh      Start from an empty profile\n\
+                 --watch      Rebuild when a file of the plugin changes",
+            ),
+        ],
+    )
+}
 
 /// How often `--watch` looks at the plugin folder.
 const POLL: Duration = Duration::from_millis(500);

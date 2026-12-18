@@ -15,7 +15,32 @@ const SPEC: Spec = Spec {
     usage: "wp build [FOLDER]",
     positionals: 1,
     flags: &[],
+    help,
 };
+
+fn help() -> String {
+    args::help(
+        "wp build",
+        "build the process of a code plugin into .winc-bin",
+        SPEC.usage,
+        &[
+            (
+                "What it does",
+                "Runs the toolchain the plugin folder uses, found by Cargo.toml, go.mod, build.zig,\n\
+                 CMakeLists.txt or a build script in package.json, and copies the program to where main.command\n\
+                 points. A process that runs from source and a declarative plugin need no build.",
+            ),
+            (
+                "Another build",
+                "Name it in the wp.toml at the repository root:\n\
+                 \n\
+                 \x20 [plugins.<plugin folder>]\n\
+                 \x20 build = \"make release\"\n\
+                 \x20 output = \"out/my-plugin\"",
+            ),
+        ],
+    )
+}
 
 /// The result of [`build`].
 pub struct Built {
