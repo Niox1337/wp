@@ -4,7 +4,7 @@
 const { spawnSync } = require("node:child_process");
 
 const platform = `${process.platform}-${process.arch}`;
-const scope = platform === "win32-arm64" ? "@niox1337/" : "";
+const scope = process.platform === "win32" ? "@niox1337/" : "";
 const exe = process.platform === "win32" ? "wp.exe" : "wp";
 
 let binary;

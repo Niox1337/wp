@@ -55,8 +55,8 @@ rmSync(dist, { recursive: true, force: true });
 const optionalDependencies = {};
 for (const [os, cpu] of platforms) {
   const folder = `winc-wp-${os}-${cpu}`;
-  // npm refuses new unscoped names that end in win32-arm64.
-  const name = folder === "winc-wp-win32-arm64" ? `@niox1337/${folder}` : folder;
+  // npm refuses the unscoped names of the Windows packages.
+  const name = os === "win32" ? `@niox1337/${folder}` : folder;
   const exe = os === "win32" ? "wp.exe" : "wp";
   const source = join(artifacts, `wp-${os}-${cpu}`, exe);
   if (!existsSync(source)) {
