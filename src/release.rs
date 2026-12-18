@@ -1,6 +1,6 @@
 //! `wp release`: prepares a new version of a plugin in its own repository.
 
-mod archive;
+pub mod archive;
 
 use std::cmp::Ordering;
 use std::fs;
@@ -51,7 +51,8 @@ fn help() -> String {
                 "--version X.Y.Z            The version to release\n\
                  --bump patch|minor|major   Raise the current version (default: patch)\n\
                  --artifacts DIR            Programs built on other machines, one file per platform key, such\n\
-                 \x20                          as macos-arm64 or windows-x64.exe\n\
+                 \x20                          as macos-arm64 or windows-x64.exe (default: .winc-bin/targets when\n\
+                 \x20                          it exists, which wp build --all-targets fills)\n\
                  --platforms KEYS           The platform keys to release, separated by commas (default: those\n\
                  \x20                          in main.binaries, otherwise all that the plugin supports)\n\
                  --dry-run                  Print the steps without carrying them out",
@@ -124,7 +125,7 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
     } else {
         Vec::new()
     };
-    let targets = targets(args, &project, &keys)?;
+    let targets = targets(args, &project, &keys, steps)?;
     let (owner, name) = if compiled {
         repo.origin()?
     } else {
@@ -432,7 +433,7 @@ fn next_version(args: &Args, project: &Project) -> Result<Version, String> {
 }
 
 /// The program that `main.command` starts on `os` when it lives in `.winc-bin/`.
-fn program(project: &Project, os: &str) -> Option<String> {
+pub fn program(project: &Project, os: &str) -> Option<String> {
     let command = match project.manifest().pointer("/main/command")? {
         Value::String(line) => line.as_str(),
         Value::Object(map) => map.get(os).or_else(|| map.get("default"))?.as_str()?,
@@ -488,9 +489,18 @@ fn platforms(args: &Args, project: &Project) -> Result<Vec<String>, String> {
 }
 
 /// Where the program of every key comes from. The program of this machine is built, the others
-/// are files in the `--artifacts` folder named after the key, with `.exe` for Windows.
-fn targets(args: &Args, project: &Project, keys: &[String]) -> Result<Vec<Target>, String> {
-    let folder = args.value("artifacts").map(PathBuf::from);
+/// are files in the `--artifacts` folder named after the key, with `.exe` for Windows. Without
+/// `--artifacts` the folder is `.winc-bin/targets` of the plugin, which `wp build --all-targets`
+/// fills, when it exists.
+fn targets(
+    args: &Args,
+    project: &Project,
+    keys: &[String],
+    steps: &Steps,
+) -> Result<Vec<Target>, String> {
+    let given = args.value("artifacts").map(PathBuf::from);
+    let built = project.folder.join(".winc-bin/targets");
+    let folder = given.clone().or_else(|| built.is_dir().then_some(built));
     let mut targets = Vec::new();
     let mut missing = Vec::new();
     for key in keys {
@@ -516,6 +526,14 @@ fn targets(args: &Args, project: &Project, keys: &[String]) -> Result<Vec<Target
             program,
             from,
         });
+    }
+    if given.is_none() && targets.iter().any(|target| target.from.is_some()) {
+        steps.say(&format!(
+            "  {}",
+            style::dim(
+                "Using the programs in .winc-bin/targets, pass --artifacts DIR to use others."
+            )
+        ));
     }
     if !missing.is_empty() {
         return Err(format!(

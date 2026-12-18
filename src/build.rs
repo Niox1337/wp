@@ -1,5 +1,7 @@
 //! `wp build`: builds the process of a code plugin into `.winc-bin/`.
 
+mod targets;
+
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -12,9 +14,9 @@ use crate::project::{Kind, Project};
 use crate::style;
 
 const SPEC: Spec = Spec {
-    usage: "wp build [FOLDER]",
+    usage: "wp build [FOLDER] [--all-targets]",
     positionals: 1,
-    flags: &[],
+    flags: &[("all-targets", false)],
     help,
 };
 
@@ -29,6 +31,16 @@ fn help() -> String {
                 "Runs the toolchain the plugin folder uses, found by Cargo.toml, go.mod, build.zig,\n\
                  CMakeLists.txt or a build script in package.json, and copies the program to where main.command\n\
                  points. A process that runs from source and a declarative plugin need no build.",
+            ),
+            (
+                "Flags",
+                "--all-targets   Build the program for every platform key (macos-arm64, macos-x64, linux-arm64,\n\
+                 \x20               linux-x64, windows-arm64, windows-x64) that the toolchains here can reach, into\n\
+                 \x20               .winc-bin/targets/<key>. Go builds through GOOS and GOARCH, Zig through\n\
+                 \x20               -Dtarget, CMake through zig cc, Rust through cargo build --target or cargo\n\
+                 \x20               zigbuild. wp installs nothing. It lists the keys it could not build with the\n\
+                 \x20               reason and the GitHub runner that can. wp release uses that folder when\n\
+                 \x20               --artifacts is not given.",
             ),
             (
                 "Another build",
@@ -73,6 +85,9 @@ pub fn run(args: &[String]) -> ExitCode {
                 shown(&project.folder)
             ),
         );
+    }
+    if args.flag("all-targets") && targets::compiled(&project) {
+        return targets::run(&project, &args);
     }
     let built = match build(&project, json) {
         Ok(built) => built,
