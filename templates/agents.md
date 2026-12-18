@@ -85,9 +85,8 @@ asks, and pass `--yes` to them only when the author says so, because it skips th
 
 1. `wp check plugins/<name>` after every change. It reports each problem with its file and line. Fix every
    error and read every warning.
-2. Lint the process: for Rust `cargo fmt` and `cargo clippy -- -D warnings`, for Go `gofmt -l .` and
-   `go vet ./...`, for Zig `zig fmt --check .`, for Python `python3 -m py_compile main.py`, for Node
-   `node --check main.js`, for TypeScript `node --check main.ts`, for Deno `deno check main.ts`.
+2. `wp lint plugins/<name>` lints the process with the tools of its language. `wp lint --fix plugins/<name>`
+   also runs the formatters and the safe fixes.
 3. `wp test plugins/<name>` for a code plugin. It builds a compiled process first. Add a scenario in
    `tests/<name>/` for behaviour worth keeping, never inside the plugin folder.
 4. `wp dev plugins/<name>` and try every feature the change touches by hand. Winc rereads the manifest and
