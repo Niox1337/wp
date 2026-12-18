@@ -18,18 +18,38 @@ well, as do the archives on the GitHub releases page.
 | Command | What it does |
 | ------- | ------------ |
 | `wp init` | Asks about a new plugin step by step and writes it into `plugins/` |
-| `wp build [FOLDER]` | Builds a compiled process into `.winc-bin/` |
+| `wp add [WHAT]` | Adds a command, page, setting, permission or another contribution to an existing plugin |
+| `wp import EXTENSION` | Turns a VS Code extension with themes, snippets or languages into a plugin |
+| `wp theme NAME` | Starts a color theme from a built-in theme of Winc |
+| `wp icon [FOLDER]` | Checks the SVG icons, `--fix` removes what Winc does not draw |
+| `wp locale [FOLDER]` | Lists, adds, fills, exports and imports languages |
+| `wp build [FOLDER]` | Builds a compiled process into `.winc-bin/`, `--all-targets` for every platform |
 | `wp check [FOLDER]` | Reports problems before the plugin is loaded or published |
-| `wp test [FOLDER]` | Runs the process against a pretend Winc and measures it |
+| `wp lint [FOLDER]` | Runs the linters and format checks of the process language |
+| `wp test [FOLDER]` | Tests the process against a pretend Winc and what the manifest declares |
 | `wp dev [FOLDER]` | Opens a separate Winc with the plugin loaded for manual testing |
+| `wp link`, `wp unlink` | Loads the plugin as a development plugin in your own Winc, or removes it |
+| `wp pack [FOLDER]` | Packs the plugin into an archive and checks it |
 | `wp release [FOLDER]` | Bumps the version, packages prebuilt programs, tags and creates the GitHub release |
-| `wp publish [FOLDER]` | Opens the registration pull request in the Winc Registry |
+| `wp publish [FOLDER]` | Registers the plugin in Winc Registry, changes its registration or shows its status |
+| `wp guide` | Writes or refreshes the guide for coding agents |
+| `wp upgrade [FOLDER]` | Brings an older plugin up to date with what Winc Registry expects |
+| `wp docs QUERY` | Searches the plugin docs offline |
+| `wp explain TERM` | Says what a field, permission, check code or error code means |
+| `wp completions SHELL` | Prints the completion script for bash, zsh, fish or PowerShell |
 
 `wp <command> --help` explains a command and its flags. Without a folder, a command works on the plugin in
 the current folder or the only one in `plugins/`. Every command takes `--json` for one JSON object on
 standard output, `--yes` to answer every question with its default, and `--winc PATH` to pick the Winc
 program, which is otherwise the `WINC` variable, `winc` on the `PATH` or the installed app. Every step
 that leaves the machine asks first.
+
+wp speaks English and Simplified Chinese. The language comes from `LC_ALL`, `LC_MESSAGES` or `LANG`, then
+from the system. `--json` is always in English. `NO_COLOR` turns colors off.
+
+wp collects nothing about you. It makes no network calls of its own, except that `wp release` and
+`wp publish` use GitHub through `git` and `gh`. The tools of your language that wp runs may download
+dependencies.
 
 ## wp init
 
@@ -70,7 +90,12 @@ fast code, no malicious code, no data collection, least permission, no AI co-aut
 test and publish, a map of every docs page and the reference pages. A guide that already exists is kept.
 
 Every question has a flag, listed by `wp init --help`, so agents and scripts can write a plugin without
-a terminal.
+a terminal. In an empty repository wp also offers a `README.md`, a `.gitignore` and a GitHub workflow that
+checks and tests the plugins on macOS, Linux and Windows. In the official plugins repository it follows the
+conventions there.
+
+`wp add` adds one thing to a plugin that exists. It edits `plugin.json` in place and keeps its comments and
+layout, adds the texts to every locale file, and prints the handler code when the process needs some.
 
 The `winc` version range comes from the version of the Winc wp finds. Otherwise it is `>=0.3.601` for
 declarative plugins and `>=0.3.602`, the first release with the code plugin protocol, for code plugins.
@@ -94,6 +119,8 @@ build = "make release"
 output = "out/my-plugin"
 ```
 
+`--all-targets` cross-compiles where the toolchain can and lists the platforms that need CI.
+
 ## wp check
 
 Runs `winc plugin check` when Winc is found, then adds what Winc leaves out: the registry rules (license,
@@ -102,10 +129,11 @@ README, folder layout, file sizes), versions that disagree between `plugin.json`
 run-from-source process needs. A permission audit explains what each permission allows and suggests a
 narrower one. A scan looks for network use, telemetry, code loaded at run time, shell subprocesses,
 minified source and secrets committed to the repository. The exit code is 1 when there are errors.
+`wp explain CODE` tells what a finding means, and `--ci` adds GitHub annotations.
 
 ## wp test
 
-Starts the process the way Winc does and plays Winc: it opens every page, clicks every button, sends
+For a code plugin, wp starts the process the way Winc does and plays Winc: it opens every page, clicks every button, sends
 documents, asks for completion, runs every action, sends an unknown request and exits, checking every
 answer and every rendered node tree. It measures startup, the slowest answer, peak memory and CPU use
 while idle against a budget that `wp.toml` can change:
@@ -122,13 +150,20 @@ Tests live outside the plugin, in `tests/<folder>/` at the repository root, so t
 Each `tests/<folder>/*.json` is a scenario of messages to send and partial messages to expect, described
 in `wp test --help`. A `tests/<folder>/project` folder is the workspace the process sees.
 
+- `--snapshots` saves the node tree of every page, and later runs fail when a page differs.
+- Files in `formatters/<language>/` and `patterns/` test formatters, fixers and problem patterns.
+- Snippets, the programs of commands and language servers are checked for every plugin, code or not.
+- The run fails when the process connects to another machine or writes outside the test project.
+- The report ends with what no test exercised. `--ci` adds GitHub annotations.
+
 ## wp dev
 
 Builds the plugin and opens a separate Winc whose settings, state and cache live in `.wp/profile/` at the
 repository root, so your own Winc and its settings stay as they are. The plugin is loaded as a
 development plugin in `tests/<folder>/project`, or in a sample project wp writes with a file for every
 language the plugin works with. `--approve` grants its permissions in that profile, `--fresh` starts from
-an empty profile and `--watch` rebuilds when a file changes.
+an empty profile and `--watch` rebuilds when a file changes. `--as-user` installs the packed plugin the way
+a user does, with the approval dialog. `--locale` and `--theme` pick the language and the theme.
 
 ## wp release and wp publish
 
@@ -136,7 +171,8 @@ an empty profile and `--watch` rebuilds when a file changes.
 test, packages a prebuilt program for each platform into an archive with its checksum in `main.binaries`,
 commits, tags and pushes, and creates the GitHub release. `wp publish` fills in the registration file
 from the manifest and the GitHub repository and opens the pull request in the Winc Registry, or updates
-an existing registration. Both show every step and ask before it leaves the machine, and `--dry-run`
+an existing registration. Its flags also deprecate, unlist or transfer a plugin, and `--status` shows the
+checks and reviews of the pull request. Both show every step and ask before it leaves the machine, and `--dry-run`
 only prints them.
 
 ## Documentation

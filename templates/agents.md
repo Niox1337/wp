@@ -87,8 +87,10 @@ asks, and pass `--yes` to them only when the author says so, because it skips th
    error and read every warning.
 2. `wp lint plugins/<name>` lints the process with the tools of its language. `wp lint --fix plugins/<name>`
    also runs the formatters and the safe fixes.
-3. `wp test plugins/<name>` for a code plugin. It builds a compiled process first. Add a scenario in
-   `tests/<name>/` for behaviour worth keeping, never inside the plugin folder.
+3. `wp test plugins/<name>`. It builds and runs the process of a code plugin, and checks the snippets,
+   commands and language servers of any plugin. Tests go into `tests/<name>/`, never into the plugin folder:
+   scenarios, page snapshots (`--snapshots`), and files for formatters and problem patterns. The report ends
+   with what no test exercised. `wp test --help` describes the files.
 4. `wp dev plugins/<name>` and try every feature the change touches by hand. Winc rereads the manifest and
    locale files on save. After changing a process, run `wp build` and "<name>: Restart Process" in the
    command palette, and read what it writes to standard error with "<name>: Show Output".
