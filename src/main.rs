@@ -37,7 +37,7 @@ fn usage() -> String {
          locale [FOLDER]  List, add, fill, export and import the languages of a plugin\n  \
          explain TERM     Say what a field, permission, check code or error code means\n  \
          release [FOLDER] Raise the version, build archives, commit, tag, push and release\n  \
-         publish [FOLDER] Register the plugin in Winc Registry or update its registration\n  \
+         publish [FOLDER] Register the plugin in Winc Registry, change its registration or show its status\n  \
          guide            Write or refresh the guide for coding agents at the repository root\n  \
          upgrade [FOLDER] Bring an older plugin up to date with what Winc Registry expects\n\n\
          {}\n  --json           Print one JSON object instead of text\n  \

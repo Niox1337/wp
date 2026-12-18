@@ -1,0 +1,304 @@
+//! Registering a plugin and updating the version and commit of a registration.
+
+use std::cmp::Ordering;
+
+use serde_json::{Value, json};
+
+use crate::args::Args;
+use crate::check::{self, Level, Permission};
+use crate::git::Repo;
+use crate::project::Project;
+use crate::steps::Steps;
+use crate::{test, version};
+
+use super::toml_text::{credit, quoted, set, settled};
+use super::{
+    Context, Pinned, Proposal, Source, body, contents, open_pull_request, pinned, table, user,
+};
+
+/// The outcome of `wp check` and `wp test` on a plugin.
+pub struct Verified {
+    pub warnings: usize,
+    pub tests: usize,
+    permissions: Vec<Permission>,
+}
+
+/// Runs `wp check` and `wp test` and stops when either fails.
+pub fn verify(context: &Context, args: &Args, steps: &mut Steps) -> Result<Verified, String> {
+    let project = &context.project;
+    let (check, permissions) = check::inspect(project, args.winc().as_deref());
+    let (errors, warnings) = (check.count(Level::Error), check.count(Level::Warning));
+    if errors > 0 {
+        let lines: Vec<String> = (check.findings().iter())
+            .filter(|finding| finding.level == Level::Error)
+            .map(|finding| format!("{}  {}", finding.code, finding.message))
+            .collect();
+        return Err(format!("wp check found errors:\n  {}", lines.join("\n  ")));
+    }
+    steps.done(&format!("wp check: {errors} errors, {warnings} warnings"));
+    let tested = test::execute(project, false)?;
+    if tested.failed() > 0 {
+        let lines: Vec<String> = (tested.checks.iter().chain(&tested.scenarios))
+            .filter_map(|check| Some(format!("{}: {}", check.name, check.failure.as_deref()?)))
+            .collect();
+        return Err(format!("wp test failed:\n  {}", lines.join("\n  ")));
+    }
+    let tests = tested.checks.len() + tested.scenarios.len();
+    steps.done(&format!("wp test: {tests} checks passed"));
+    Ok(Verified {
+        warnings,
+        tests,
+        permissions,
+    })
+}
+
+/// Registers the plugin, or updates its registration to the version in the folder.
+pub fn run(context: &Context, args: &Args, steps: &mut Steps) -> Result<Value, String> {
+    let Context {
+        project,
+        repo,
+        id,
+        file,
+    } = context;
+    let new = project.version().to_owned();
+    let Pinned {
+        source,
+        head,
+        official,
+    } = pinned(context)?;
+    let registered = contents(repo, file)?;
+    let (text, before) = match &registered {
+        Some(text) => (
+            update(text, &source, &repo.path, official, &new, &head)?,
+            Some(text),
+        ),
+        None => (
+            registration(
+                &source,
+                &repo.path,
+                official,
+                &new,
+                &head,
+                author(steps, repo)?,
+            ),
+            None,
+        ),
+    };
+    let before_version = before.and_then(|text| field(text, "version"));
+
+    let verified = verify(context, args, steps)?;
+    let (title, body) = pull_request(&Request {
+        project,
+        source: &source,
+        id,
+        before: before_version.as_deref(),
+        after: &new,
+        head: &head,
+        verified: &verified,
+    });
+    let url = open_pull_request(
+        steps,
+        repo,
+        &Proposal {
+            file,
+            text: &text,
+            title: &title,
+            body: &body,
+            branch: &format!("register-{id}-{new}"),
+        },
+    )?;
+    Ok(json!({
+        "plugin": id,
+        "version": new,
+        "update": registered.is_some(),
+        "commit": head,
+        "registration": text,
+        "title": title,
+        "body": body,
+        "pullRequest": url,
+    }))
+}
+
+/// The `[[authors]]` block for the GitHub account of the user, when the user agrees to it.
+fn author(steps: &Steps, repo: &Repo) -> Result<Option<String>, String> {
+    let user = user(repo)?;
+    let login = user["login"]
+        .as_str()
+        .ok_or("gh api user did not return a login")?;
+    let name = user["name"]
+        .as_str()
+        .filter(|name| !name.trim().is_empty() && !name.chars().any(char::is_control))
+        .unwrap_or(login);
+    let agreed = steps.ask(&format!(
+        "Credit {name} (github.com/{login}) as the author in the registration?"
+    ))?;
+    Ok(agreed.then(|| format!("\n{}", credit(name, Some(login)))))
+}
+
+/// A registration file for a plugin that is not registered yet.
+fn registration(
+    source: &Source,
+    path: &str,
+    official: bool,
+    version: &str,
+    commit: &str,
+    author: Option<String>,
+) -> String {
+    let mut text = format!("repository = \"{}\"\n", source.repository);
+    if !official {
+        text.push_str(&format!(
+            "owner_id = {}\nrepository_id = {}\n",
+            source.owner_id, source.repository_id
+        ));
+    }
+    text.push_str(&format!(
+        "path = \"{path}\"\nversion = \"{version}\"\ncommit = \"{commit}\"\n"
+    ));
+    text.push_str(&author.unwrap_or_default());
+    text
+}
+
+/// The registered file with the new version and commit and everything else as it was. Stops
+/// when the version is not higher or the file points somewhere else.
+fn update(
+    text: &str,
+    source: &Source,
+    path: &str,
+    official: bool,
+    new: &str,
+    commit: &str,
+) -> Result<String, String> {
+    let table: toml::Table = text
+        .parse()
+        .map_err(|error| format!("the registered file is not valid TOML: {error}"))?;
+    let same = table.get("repository").and_then(toml::Value::as_str) == Some(&source.repository)
+        && table.get("path").and_then(toml::Value::as_str) == Some(path)
+        && (official
+            || (table.get("owner_id").and_then(toml::Value::as_integer)
+                == i64::try_from(source.owner_id).ok()
+                && table.get("repository_id").and_then(toml::Value::as_integer)
+                    == i64::try_from(source.repository_id).ok()));
+    if !same {
+        return Err(format!(
+            "the registration points at another repository or folder than {} {path}. Run wp publish \
+             --transfer when the repository was renamed or has another owner, and change a moved \
+             folder by hand",
+            source.repository
+        ));
+    }
+    let registered = field(text, "version").ok_or("the registered file has no version")?;
+    if version::compare(&version::parse(new)?, &version::parse(&registered)?) != Ordering::Greater {
+        return Err(format!(
+            "version {new} is not higher than the registered {registered}"
+        ));
+    }
+    let edited = set(&settled(text), "version", &quoted(new));
+    Ok(set(&edited, "commit", &quoted(commit)))
+}
+
+/// The value of the top-level string `key` of a registration file.
+pub fn field(text: &str, key: &str) -> Option<String> {
+    let table: toml::Table = text.parse().ok()?;
+    table.get(key)?.as_str().map(str::to_owned)
+}
+
+/// What the text of the pull request is made from.
+struct Request<'a> {
+    project: &'a Project,
+    source: &'a Source,
+    id: &'a str,
+    before: Option<&'a str>,
+    after: &'a str,
+    head: &'a str,
+    verified: &'a Verified,
+}
+
+/// The title and the body of the pull request, following the registry's template.
+fn pull_request(request: &Request) -> (String, String) {
+    let Request {
+        project,
+        source,
+        id,
+        before,
+        after,
+        head,
+        verified,
+    } = request;
+    let title = match before {
+        Some(_) => format!("Update {id} to {after}"),
+        None => format!("Register {id} {after}"),
+    };
+    let summary = match before {
+        Some(before) => format!("Update `{id}` from {before} to {after}."),
+        None => format!("Register `{id}` {after}."),
+    };
+    let manifest = project.manifest();
+    let mut commands = Vec::new();
+    for command in (manifest
+        .pointer("/contributes/commands")
+        .and_then(Value::as_array))
+    .into_iter()
+    .flatten()
+    {
+        let line = |value: Option<&Value>| match value {
+            Some(Value::String(text)) => text.clone(),
+            Some(Value::Object(map)) => map
+                .values()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" or "),
+            _ => String::new(),
+        };
+        let mut text = line(command.get("command"));
+        if let Some(args) = command.get("args").and_then(Value::as_array) {
+            for arg in args.iter().filter_map(Value::as_str) {
+                text.push(' ');
+                text.push_str(arg);
+            }
+        }
+        let name = command["id"].as_str().unwrap_or("command");
+        commands.push(format!("  - `{name}`: `{text}`"));
+    }
+    let list = |items: Vec<String>| {
+        if items.is_empty() {
+            "  - none".to_owned()
+        } else {
+            items.join("\n")
+        }
+    };
+    let permissions = verified
+        .permissions
+        .iter()
+        .map(|permission| format!("  - `{}`: {}", permission.value, permission.allows))
+        .collect();
+    let tools = check::programs(project)
+        .into_iter()
+        .map(|program| format!("  - `{program}`"))
+        .collect();
+    let tests = if project.kind() == crate::project::Kind::Code {
+        format!("`wp test`: {} checks passed", verified.tests)
+    } else {
+        "`wp test`: nothing to test, a declarative plugin has no process".to_owned()
+    };
+    let body = body(
+        &summary,
+        &table(
+            id,
+            before.unwrap_or("none"),
+            after,
+            &source.repository,
+            head,
+        ),
+        &format!(
+            "- Commands:\n{}\n- Permissions:\n{}\n- External tools:\n{}",
+            list(commands),
+            list(permissions),
+            list(tools),
+        ),
+        &format!(
+            "- `wp check`: 0 errors, {} warnings\n- {tests}",
+            verified.warnings
+        ),
+    );
+    (title, body)
+}
