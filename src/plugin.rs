@@ -355,6 +355,12 @@ impl Plugin {
         if !self.description.is_empty() {
             text.push_str(&format!("{}\n\n", self.description));
         }
+        text.push_str(&format!(
+            "## Install\n\n\
+             - From Winc Registry, once the plugin is listed: find \"{}\" in \"Settings → Plugins\" and install it.\n\
+             - From a ZIP archive: choose \"Add Plugin → Choose ZIP Archive\" in \"Settings → Plugins\" and pick the file.\n\n",
+            self.name
+        ));
         let requirements: Vec<String> = match &self.kind {
             Kind::Declarative(declarative) => declarative
                 .programs()
