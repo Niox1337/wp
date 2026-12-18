@@ -9,6 +9,7 @@ use serde_json::json;
 use crate::args::{self, Spec};
 use crate::build::shown;
 use crate::check;
+use crate::lang::{t, tf};
 use crate::project::{Kind, Project};
 use crate::style;
 
@@ -22,30 +23,53 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp lint",
-        "run the linters and format checks of the language the process is written in",
+        t!(
+            "run the linters and format checks of the language the process is written in",
+            "运行进程所用语言的 linter 和格式检查"
+        ),
         SPEC.usage,
         &[
             (
-                "What it does",
-                "Finds the language by the files of the plugin folder and runs its tools, showing their output\n\
-                 as it is:\n\
-                 \n\
-                 \x20 Rust        cargo fmt --check, cargo clippy -- -D warnings\n\
-                 \x20 Go          gofmt -l ., go vet ./...\n\
-                 \x20 Zig         zig fmt --check .\n\
-                 \x20 Deno        deno lint, deno fmt --check, deno check\n\
-                 \x20 Python      ruff check and ruff format --check, else python3 -m py_compile\n\
-                 \x20 TypeScript  eslint when the project has a configuration, else node --check on\n\
-                 \x20 and Node.js JavaScript files, as node cannot check TypeScript\n\
-                 \x20 C           clang-format --dry-run --Werror, only when a .clang-format exists\n\
-                 \n\
-                 Vendored and build folders are left out. wp installs nothing: a tool that is not installed is\n\
-                 skipped with a line that names it. A declarative plugin has nothing to lint.",
+                t!("What it does", "功能"),
+                t!(
+                    "Finds the language by the files of the plugin folder and runs its tools, showing their output\n\
+                    as it is:\n\
+                    \n\
+                    \x20 Rust        cargo fmt --check, cargo clippy -- -D warnings\n\
+                    \x20 Go          gofmt -l ., go vet ./...\n\
+                    \x20 Zig         zig fmt --check .\n\
+                    \x20 Deno        deno lint, deno fmt --check, deno check\n\
+                    \x20 Python      ruff check and ruff format --check, else python3 -m py_compile\n\
+                    \x20 TypeScript  eslint when the project has a configuration, else node --check on\n\
+                    \x20 and Node.js JavaScript files, as node cannot check TypeScript\n\
+                    \x20 C           clang-format --dry-run --Werror, only when a .clang-format exists\n\
+                    \n\
+                    Vendored and build folders are left out. wp installs nothing: a tool that is not installed is\n\
+                    skipped with a line that names it. A declarative plugin has nothing to lint.",
+                    "根据插件目录中的文件判断语言，并运行该语言的工具，输出原样显示：\n\
+                    \n\
+                    \x20 Rust        cargo fmt --check, cargo clippy -- -D warnings\n\
+                    \x20 Go          gofmt -l ., go vet ./...\n\
+                    \x20 Zig         zig fmt --check .\n\
+                    \x20 Deno        deno lint, deno fmt --check, deno check\n\
+                    \x20 Python      ruff check 和 ruff format --check，否则 python3 -m py_compile\n\
+                    \x20 TypeScript  项目有 eslint 配置时用 eslint，否则对\n\
+                    \x20 和 Node.js  JavaScript 文件运行 node --check，因为 node 无法检查 TypeScript\n\
+                    \x20 C           clang-format --dry-run --Werror，仅当存在 .clang-format 时\n\
+                    \n\
+                    第三方依赖目录和构建目录会被排除。wp 不会安装任何东西，未安装的工具会被跳过，\n\
+                    并显示一行提示，指出是哪个工具。\n\
+                    声明式插件没有可检查的内容。"
+                ),
             ),
             (
-                "Fix and exit code",
-                "--fix runs the formatters and the safe fixes of the same tools, and the checks of the tools that\n\
-                 have none. The exit code is 1 when a tool found something.",
+                t!("Fix and exit code", "修复与退出码"),
+                t!(
+                    "--fix runs the formatters and the safe fixes of the same tools, and the checks of the tools that\n\
+                    have none. The exit code is 1 when a tool found something.",
+                    "--fix 会运行这些工具的格式化器和安全修复，对没有这类功能的工具则运行其检查。\n\
+                    有工具发现问题时，退出码为 1。"
+                ),
             ),
         ],
     )
@@ -78,9 +102,10 @@ pub fn run(args: &[String]) -> ExitCode {
     let json = args.flag("json");
     if !json {
         style::section(
-            "Lint",
-            &format!(
+            t!("Lint", "代码检查"),
+            &tf!(
                 "{} {} in {}",
+                "{} {} 位于 {}",
                 project.name(),
                 project.version(),
                 shown(&project.folder)
@@ -115,7 +140,13 @@ pub fn run(args: &[String]) -> ExitCode {
                 Outcome::Passed => println!("  {} {}", style::ok("+"), style::code(&label)),
                 Outcome::Failed => println!("  {} {}", style::error("x"), style::code(&label)),
                 Outcome::Skipped(reason) => {
-                    println!("  {}", style::dim(&format!("- {label}, skipped: {reason}")));
+                    println!(
+                        "  {}",
+                        style::dim(&tf!(
+                            "- {label}, skipped: {reason}",
+                            "- {label}，已跳过：{reason}"
+                        ))
+                    );
                 }
             }
         }
@@ -146,7 +177,11 @@ pub fn run(args: &[String]) -> ExitCode {
 /// formatters and the safe fixes replace the checks of the tools that have them.
 fn plan(project: &Project, fix: bool) -> Result<Vec<Vec<String>>, String> {
     if project.kind() == Kind::Declarative {
-        return Err("Nothing to lint, a declarative plugin is only a manifest.".to_owned());
+        return Err(t!(
+            "Nothing to lint, a declarative plugin is only a manifest.",
+            "没有可检查的内容，声明式插件只有一份清单。"
+        )
+        .to_owned());
     }
     let folder = &project.folder;
     let has = |name: &str| folder.join(name).is_file();
@@ -218,8 +253,11 @@ fn plan(project: &Project, fix: bool) -> Result<Vec<Vec<String>>, String> {
         if eslint_configured(folder) {
             Ok(vec![pick(&["eslint", "."], &["eslint", "--fix", "."])])
         } else if files(PLAIN_SCRIPT).is_empty() {
-            Err("Nothing to lint, node cannot check TypeScript and there is no eslint configuration."
-                .to_owned())
+            Err(t!(
+                "Nothing to lint, node cannot check TypeScript and there is no eslint configuration.",
+                "没有可检查的内容，node 无法检查 TypeScript，而且没有 eslint 配置。"
+            )
+            .to_owned())
         } else {
             Ok(files(PLAIN_SCRIPT)
                 .into_iter()
@@ -228,7 +266,11 @@ fn plan(project: &Project, fix: bool) -> Result<Vec<Vec<String>>, String> {
         }
     } else if !files(C).is_empty() {
         if !has(".clang-format") {
-            return Err("Nothing to lint, there is no .clang-format.".to_owned());
+            return Err(t!(
+                "Nothing to lint, there is no .clang-format.",
+                "没有可检查的内容，因为没有 .clang-format。"
+            )
+            .to_owned());
         }
         let mut command = pick(
             &["clang-format", "--dry-run", "--Werror"],
@@ -237,7 +279,11 @@ fn plan(project: &Project, fix: bool) -> Result<Vec<Vec<String>>, String> {
         command.extend(files(C));
         Ok(vec![command])
     } else {
-        Err("Nothing to lint, wp does not know the language of this process.".to_owned())
+        Err(t!(
+            "Nothing to lint, wp does not know the language of this process.",
+            "没有可检查的内容，wp 不认识这个进程所用的语言。"
+        )
+        .to_owned())
     }
 }
 
@@ -309,8 +355,12 @@ fn execute(command: &[String], folder: &Path, quiet: bool) -> Outcome {
         Ok(true) => Outcome::Passed,
         Ok(false) => Outcome::Failed,
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            Outcome::Skipped(format!("{} was not found", command[0]))
+            Outcome::Skipped(tf!("{} was not found", "找不到 {}", command[0]))
         }
-        Err(error) => Outcome::Skipped(format!("cannot run {}: {error}", command[0])),
+        Err(error) => Outcome::Skipped(tf!(
+            "cannot run {}: {error}",
+            "无法运行 {}：{error}",
+            command[0]
+        )),
     }
 }

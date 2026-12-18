@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::rules::{PYTHON_VENDORS, ignored};
 use super::{Ctx, Level, Report, programs, walk};
+use crate::lang::{t, tf};
 
 const PUBLISH: &str = "usage/publish/#checks-before-publishing";
 const README: &str = "usage/publish/#documentation-files";
@@ -122,11 +123,15 @@ fn license(ctx: &Ctx, report: &mut Report) {
         return;
     }
     let message = if found.is_empty() {
-        format!("LICENSE does not hold the text of {expression}, the license plugin.json names")
+        tf!(
+            "LICENSE does not hold the text of {expression}, the license plugin.json names",
+            "LICENSE 不是 {expression} 的许可证文本，而 plugin.json 声明的是这个许可证"
+        )
     } else {
-        format!(
+        tf!(
             "LICENSE holds the text of {} and plugin.json names {expression}",
-            found.join(" and ")
+            "LICENSE 是 {} 的许可证文本，而 plugin.json 声明的是 {expression}",
+            found.join(t!(" and ", " 和 "))
         )
     };
     report
@@ -185,7 +190,10 @@ fn vendored(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Warning,
                 "license.vendored",
-                format!("{path} is third-party code that ships with the plugin, with no license file in or beside it and no mention in README.md. Licenses of copied code ask for their notice to stay with it"),
+                tf!(
+                    "{path} is third-party code that ships with the plugin, with no license file in or beside it and no mention in README.md. Licenses of copied code ask for their notice to stay with it",
+                    "{path} 是随插件分发的第三方代码，它里面或旁边没有许可证文件，README.md 里也没有提到它。被复制代码的许可证要求保留其声明"
+                ),
             )
             .at(path, None)
             .docs(PUBLISH);
@@ -212,7 +220,10 @@ fn readme(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Warning,
                     "readme.program",
-                    format!("README.md does not name {program}, which plugin.json starts, so users do not learn what to install"),
+                    tf!(
+                        "README.md does not name {program}, which plugin.json starts, so users do not learn what to install",
+                        "README.md 没有提到 plugin.json 启动的 {program}，用户就不知道要安装什么"
+                    ),
                 )
                 .at("README.md", None)
                 .docs(README);
@@ -244,9 +255,10 @@ fn readme(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Warning,
                 "readme.platform",
-                format!(
+                tf!(
                     "plugin.json limits the plugin to some platforms and README.md does not name {}",
-                    missing.join(" and ")
+                    "plugin.json 把插件限制在部分平台上，而 README.md 没有提到 {}",
+                    missing.join(t!(" and ", " 和 "))
                 ),
             )
             .at("README.md", None)

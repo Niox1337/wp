@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::args::Args;
 use crate::check::{self, Level, Permission};
 use crate::git::Repo;
+use crate::lang::{t, tf};
 use crate::project::Project;
 use crate::steps::Steps;
 use crate::{test, version};
@@ -33,18 +34,32 @@ pub fn verify(context: &Context, args: &Args, steps: &mut Steps) -> Result<Verif
             .filter(|finding| finding.level == Level::Error)
             .map(|finding| format!("{}  {}", finding.code, finding.message))
             .collect();
-        return Err(format!("wp check found errors:\n  {}", lines.join("\n  ")));
+        return Err(tf!(
+            "wp check found errors:\n  {}",
+            "wp check 发现了错误：\n  {}",
+            lines.join("\n  ")
+        ));
     }
-    steps.done(&format!("wp check: {errors} errors, {warnings} warnings"));
+    steps.done(&tf!(
+        "wp check: {errors} errors, {warnings} warnings",
+        "wp check：{errors} 个错误，{warnings} 个警告"
+    ));
     let tested = test::execute(project, false)?;
     if tested.failed() > 0 {
         let lines: Vec<String> = (tested.checks.iter().chain(&tested.scenarios))
             .filter_map(|check| Some(format!("{}: {}", check.name, check.failure.as_deref()?)))
             .collect();
-        return Err(format!("wp test failed:\n  {}", lines.join("\n  ")));
+        return Err(tf!(
+            "wp test failed:\n  {}",
+            "wp test 失败：\n  {}",
+            lines.join("\n  ")
+        ));
     }
     let tests = tested.checks.len() + tested.scenarios.len();
-    steps.done(&format!("wp test: {tests} checks passed"));
+    steps.done(&tf!(
+        "wp test: {tests} checks passed",
+        "wp test：{tests} 项检查通过"
+    ));
     Ok(Verified {
         warnings,
         tests,
@@ -122,15 +137,17 @@ pub fn run(context: &Context, args: &Args, steps: &mut Steps) -> Result<Value, S
 /// The `[[authors]]` block for the GitHub account of the user, when the user agrees to it.
 fn author(steps: &Steps, repo: &Repo) -> Result<Option<String>, String> {
     let user = user(repo)?;
-    let login = user["login"]
-        .as_str()
-        .ok_or("gh api user did not return a login")?;
+    let login = user["login"].as_str().ok_or(t!(
+        "gh api user did not return a login",
+        "gh api user 没有返回 login"
+    ))?;
     let name = user["name"]
         .as_str()
         .filter(|name| !name.trim().is_empty() && !name.chars().any(char::is_control))
         .unwrap_or(login);
-    let agreed = steps.ask(&format!(
-        "Credit {name} (github.com/{login}) as the author in the registration?"
+    let agreed = steps.ask(&tf!(
+        "Credit {name} (github.com/{login}) as the author in the registration?",
+        "要在登记中把 {name}（github.com/{login}）列为作者吗？"
     ))?;
     Ok(agreed.then(|| format!("\n{}", credit(name, Some(login)))))
 }
@@ -168,9 +185,12 @@ fn update(
     new: &str,
     commit: &str,
 ) -> Result<String, String> {
-    let table: toml::Table = text
-        .parse()
-        .map_err(|error| format!("the registered file is not valid TOML: {error}"))?;
+    let table: toml::Table = text.parse().map_err(|error| {
+        tf!(
+            "the registered file is not valid TOML: {error}",
+            "已登记的文件不是有效的 TOML：{error}"
+        )
+    })?;
     let same = table.get("repository").and_then(toml::Value::as_str) == Some(&source.repository)
         && table.get("path").and_then(toml::Value::as_str) == Some(path)
         && (official
@@ -179,17 +199,23 @@ fn update(
                 && table.get("repository_id").and_then(toml::Value::as_integer)
                     == i64::try_from(source.repository_id).ok()));
     if !same {
-        return Err(format!(
+        return Err(tf!(
             "the registration points at another repository or folder than {} {path}. Run wp publish \
              --transfer when the repository was renamed or has another owner, and change a moved \
              folder by hand",
+            "登记指向的仓库或目录不是 {} {path}。仓库改名或换了所有者时请运行 wp publish \
+             --transfer，目录移动了则需要手动修改",
             source.repository
         ));
     }
-    let registered = field(text, "version").ok_or("the registered file has no version")?;
+    let registered = field(text, "version").ok_or(t!(
+        "the registered file has no version",
+        "已登记的文件没有 version"
+    ))?;
     if version::compare(&version::parse(new)?, &version::parse(&registered)?) != Ordering::Greater {
-        return Err(format!(
-            "version {new} is not higher than the registered {registered}"
+        return Err(tf!(
+            "version {new} is not higher than the registered {registered}",
+            "版本 {new} 不高于已登记的 {registered}"
         ));
     }
     let edited = set(&settled(text), "version", &quoted(new));

@@ -4,6 +4,7 @@
 use regex::Regex;
 use serde_json::Value;
 
+use crate::lang::{t, tf};
 use crate::plugin::layout;
 
 /// An item of a JSON object or array: the key, empty in an array, and the range of the value
@@ -233,8 +234,10 @@ fn locate(text: &mut Vec<char>, path: &[&str], missing: &Value) -> Result<usize,
     let mut open = root(text);
     for (depth, key) in path.iter().enumerate() {
         let problem = || match path[..depth].join(".") {
-            place if place.is_empty() => "the file is not a JSON object".to_owned(),
-            place => format!("\"{place}\" is not an object"),
+            place if place.is_empty() => {
+                t!("the file is not a JSON object", "文件不是 JSON 对象").to_owned()
+            }
+            place => tf!("\"{place}\" is not an object", "\"{place}\" 不是对象"),
         };
         if text.get(open) != Some(&'{') {
             return Err(problem());
@@ -268,7 +271,7 @@ pub fn set(text: &str, path: &[&str], value: &Value) -> Result<String, String> {
 /// with the line, a comment after it on that line and the comma that separated it from the
 /// member before it when it was the last one. Comments and the other members stay as they are.
 pub fn remove(text: &str, path: &[&str]) -> Result<String, String> {
-    let missing = || format!("\"{}\" does not exist", path.join("."));
+    let missing = || tf!("\"{}\" does not exist", "\"{}\" 不存在", path.join("."));
     let (last, parents) = path.split_last().ok_or_else(missing)?;
     let mut chars: Vec<char> = text.chars().collect();
     let mut open = root(&chars);
@@ -313,10 +316,14 @@ pub fn push(text: &str, path: &[&str], value: &Value) -> Result<String, String> 
     let mut chars: Vec<char> = text.chars().collect();
     let open = locate(&mut chars, path, &Value::Array(Vec::new()))?;
     if chars.get(open) != Some(&'[') {
-        return Err(format!("\"{}\" is not an array", path.join(".")));
+        return Err(tf!(
+            "\"{}\" is not an array",
+            "\"{}\" 不是数组",
+            path.join(".")
+        ));
     }
     append(&mut chars, open, None, value)
-        .ok_or_else(|| format!("\"{}\" cannot be read", path.join(".")))?;
+        .ok_or_else(|| tf!("\"{}\" cannot be read", "无法读取 \"{}\"", path.join(".")))?;
     Ok(chars.into_iter().collect())
 }
 
@@ -326,10 +333,14 @@ pub fn remove_item(text: &str, path: &[&str], value: &Value) -> Result<Option<St
     let mut chars: Vec<char> = text.chars().collect();
     let open = locate(&mut chars, path, &Value::Array(Vec::new()))?;
     if chars.get(open) != Some(&'[') {
-        return Err(format!("\"{}\" is not an array", path.join(".")));
+        return Err(tf!(
+            "\"{}\" is not an array",
+            "\"{}\" 不是数组",
+            path.join(".")
+        ));
     }
-    let (found, close) =
-        items(&chars, open).ok_or_else(|| format!("\"{}\" cannot be read", path.join(".")))?;
+    let (found, close) = items(&chars, open)
+        .ok_or_else(|| tf!("\"{}\" cannot be read", "无法读取 \"{}\"", path.join(".")))?;
     let Some(at) = found.iter().position(|item| {
         let item: String = chars[item.start..item.end].iter().collect();
         serde_json::from_str::<Value>(&item).is_ok_and(|item| item == *value)

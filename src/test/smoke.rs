@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::session::{Session, describe};
 use super::watch::Watch;
 use super::{Budget, Report, Workspace, capabilities, diff, measure, nodes};
+use crate::lang::{t, tf};
 use crate::project::Project;
 
 /// How long a message of the process is waited for.
@@ -76,7 +77,7 @@ pub fn run(
 ) {
     let session = match Session::spawn(command, &project.folder) {
         Ok(session) => session,
-        Err(error) => return report.add("starts the process", Some(error)),
+        Err(error) => return report.add(t!("starts the process", "能启动进程"), Some(error)),
     };
     let mut smoke = Smoke {
         report,
@@ -127,12 +128,16 @@ struct Smoke<'a> {
 impl Smoke<'_> {
     fn flow(&mut self) -> Result<(), Halt> {
         let hello = initialize(self.project, self.workspace);
-        self.step("answers an unknown request with error -32601", |smoke| {
+        let unknown = t!(
+            "answers an unknown request with error -32601",
+            "以错误 -32601 回答未知请求"
+        );
+        self.step(unknown, |smoke| {
             smoke.session.send(hello)?;
             let (response, _) = smoke.call("winc/unknown", json!({}))?;
             smoke.report.measurements.startup_ms = Some(millis(smoke.session.started.elapsed()));
             Ok((response["error"]["code"] != -32601)
-                .then(|| format!("the answer is {}", compact(&response))))
+                .then(|| tf!("the answer is {}", "回答是 {}", compact(&response))))
         })?;
         let pages = self.project.manifest()["contributes"]["pages"]
             .as_array()
@@ -142,7 +147,7 @@ impl Smoke<'_> {
         }
         self.documents()?;
         for action in self.actions() {
-            self.step(format!("action {action}"), |smoke| {
+            self.step(tf!("action {action}", "动作 {action}"), |smoke| {
                 let started = Instant::now();
                 let context = json!({ "source": "button", "target": "editor" });
                 smoke.session.notify(
@@ -155,20 +160,37 @@ impl Smoke<'_> {
         }
         let pid = self.session.pid();
         if let Some(before) = measure::cpu_ms(pid) {
-            self.step("stays running while idle", |smoke| {
-                smoke.pump(IDLE, |_| false)?;
-                smoke.report.measurements.idle_cpu_ms =
-                    measure::cpu_ms(pid).map(|after| after.saturating_sub(before));
-                Ok(smoke.take_problems())
-            })?;
+            self.step(
+                t!("stays running while idle", "空闲时保持运行"),
+                |smoke| {
+                    smoke.pump(IDLE, |_| false)?;
+                    smoke.report.measurements.idle_cpu_ms =
+                        measure::cpu_ms(pid).map(|after| after.saturating_sub(before));
+                    Ok(smoke.take_problems())
+                },
+            )?;
         }
         self.robustness()?;
-        self.step("exits within 2 seconds after winc/exit", |smoke| {
+        let exits = t!(
+            "exits within 2 seconds after winc/exit",
+            "收到 winc/exit 后 2 秒内退出"
+        );
+        self.step(exits, |smoke| {
             smoke.session.notify("winc/exit", json!({}))?;
             Ok(match smoke.session.exit(EXIT_GRACE) {
                 Some(status) if status.success() => None,
-                Some(status) => Some(format!("the process exited with {}", describe(status))),
-                None => Some("the process did not exit and was killed".to_owned()),
+                Some(status) => Some(tf!(
+                    "the process exited with {}",
+                    "进程已退出，{}",
+                    describe(status)
+                )),
+                None => Some(
+                    t!(
+                        "the process did not exit and was killed",
+                        "进程没有退出，已被终止"
+                    )
+                    .to_owned(),
+                ),
             })
         })
     }
@@ -194,10 +216,11 @@ impl Smoke<'_> {
             Ok(())
         };
         if let Err(error) = setup {
-            self.report.add(format!("page {id} opens"), Some(error));
+            self.report
+                .add(tf!("page {id} opens", "页面 {id} 能打开"), Some(error));
             return Ok(());
         }
-        self.step(format!("page {id} renders"), |smoke| {
+        self.step(tf!("page {id} renders", "页面 {id} 能渲染"), |smoke| {
             let started = Instant::now();
             if let Some(document) = &source {
                 smoke
@@ -212,16 +235,23 @@ impl Smoke<'_> {
                 smoke.record(started.elapsed());
                 Ok(None)
             } else {
-                Ok(Some(format!("no winc/render within {} s", WAIT.as_secs())))
+                Ok(Some(tf!(
+                    "no winc/render within {} s",
+                    "{} 秒内没有收到 winc/render",
+                    WAIT.as_secs()
+                )))
             }
         })?;
         self.snapshot(id);
         if let Some(buttons) = self.nodes.get(id).map(|nodes| nodes::buttons(nodes)) {
-            self.step(format!("page {id} nodes are valid"), |smoke| {
-                Ok(smoke.take_problems())
-            })?;
+            let valid = tf!("page {id} nodes are valid", "页面 {id} 的节点有效");
+            self.step(valid, |smoke| Ok(smoke.take_problems()))?;
             for button in buttons {
-                self.step(format!("click button {button} on page {id}"), |smoke| {
+                let name = tf!(
+                    "click button {button} on page {id}",
+                    "点击页面 {id} 上的按钮 {button}"
+                );
+                self.step(name, |smoke| {
                     let started = Instant::now();
                     let click = json!({ "page": id, "tab": tab, "id": button });
                     let message = json!({ "method": "winc/click", "params": click });
@@ -232,7 +262,7 @@ impl Smoke<'_> {
                 })?;
             }
         }
-        self.step(format!("page {id} closes"), |smoke| {
+        self.step(tf!("page {id} closes", "页面 {id} 能关闭"), |smoke| {
             let started = Instant::now();
             smoke
                 .session
@@ -291,7 +321,8 @@ impl Smoke<'_> {
             &languages[0]
         };
         let document = self.next_number();
-        self.step("document is opened and changed", |smoke| {
+        let changed = t!("document is opened and changed", "文档能打开并修改");
+        self.step(changed, |smoke| {
             let started = Instant::now();
             smoke.session.notify(
                 "winc/documentOpened",
@@ -314,7 +345,8 @@ impl Smoke<'_> {
             Ok(smoke.take_problems())
         })?;
         if completion.is_some() {
-            self.step("completion answers with items", |smoke| {
+            let completes = t!("completion answers with items", "补全回答包含补全项");
+            self.step(completes, |smoke| {
                 let mut params = json!({
                     "document": document,
                     "revision": 2,
@@ -329,7 +361,7 @@ impl Smoke<'_> {
                 Ok(completion_failure(&response))
             })?;
         }
-        self.step("document is closed", |smoke| {
+        self.step(t!("document is closed", "文档能关闭"), |smoke| {
             let started = Instant::now();
             smoke
                 .session
@@ -338,32 +370,44 @@ impl Smoke<'_> {
             Ok(smoke.take_problems())
         })?;
         let large = self.next_number();
-        self.step("handles a document of 2.5 MB", |smoke| {
-            let text = "sample text\n".repeat(LARGE_LINES);
-            let params = opened(large, Value::Null, language, &text);
-            smoke.session.notify("winc/documentOpened", params)?;
-            smoke.call("winc/unknown", json!({}))?;
-            smoke
-                .session
-                .notify("winc/documentClosed", json!({ "document": large }))?;
-            smoke.call("winc/unknown", json!({}))?;
-            Ok(smoke.take_problems())
-        })
+        self.step(
+            t!("handles a document of 2.5 MB", "能处理 2.5 MB 的文档"),
+            |smoke| {
+                let text = "sample text\n".repeat(LARGE_LINES);
+                let params = opened(large, Value::Null, language, &text);
+                smoke.session.notify("winc/documentOpened", params)?;
+                smoke.call("winc/unknown", json!({}))?;
+                smoke
+                    .session
+                    .notify("winc/documentClosed", json!({ "document": large }))?;
+                smoke.call("winc/unknown", json!({}))?;
+                Ok(smoke.take_problems())
+            },
+        )
     }
 
     /// Sends a notification no version of the protocol defines, a request with members no version
     /// defines and a cancellation of a finished request, and checks that the process keeps working.
     fn robustness(&mut self) -> Result<(), Halt> {
-        self.step("ignores an unknown notification", |smoke| {
+        let ignores = t!("ignores an unknown notification", "忽略未知通知");
+        self.step(ignores, |smoke| {
             smoke.notify_and_settle("winc/futureNotification", json!({ "future": true }))
         })?;
-        self.step("answers a request with unknown members", |smoke| {
+        let members = t!(
+            "answers a request with unknown members",
+            "能回答带有未知成员的请求"
+        );
+        self.step(members, |smoke| {
             let extra = json!({ "futureMember": true });
             let (response, _) = smoke.call_with("winc/unknown", json!({ "future": 1 }), extra)?;
             Ok((response["error"]["code"] != -32601)
-                .then(|| format!("the answer is {}", compact(&response))))
+                .then(|| tf!("the answer is {}", "回答是 {}", compact(&response))))
         })?;
-        self.step("ignores $/cancelRequest of a finished request", |smoke| {
+        let cancels = t!(
+            "ignores $/cancelRequest of a finished request",
+            "忽略针对已完成请求的 $/cancelRequest"
+        );
+        self.step(cancels, |smoke| {
             smoke.notify_and_settle("$/cancelRequest", json!({ "id": 1 }))
         })
     }
@@ -378,8 +422,9 @@ impl Smoke<'_> {
             return Ok(self.take_problems());
         }
         let stray = std::mem::take(&mut self.stray);
-        Ok(Some(format!(
+        Ok(Some(tf!(
             "the process answered with {}",
+            "进程回答了 {}",
             stray.join(", ")
         )))
     }
@@ -399,7 +444,7 @@ impl Smoke<'_> {
                 .and_then(|()| fs::write(&path, text))
                 .err()
                 .map(|error| format!("{}: {error}", path.display()));
-            let name = format!("page {id} snapshot is written");
+            let name = tf!("page {id} snapshot is written", "页面 {id} 的快照已写入");
             return self.report.add_at(name, written, path);
         }
         let failure = match fs::read_to_string(&path) {
@@ -410,7 +455,7 @@ impl Smoke<'_> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
             Err(error) => Some(format!("{}: {error}", path.display())),
         };
-        let name = format!("page {id} matches its snapshot");
+        let name = tf!("page {id} matches its snapshot", "页面 {id} 与其快照一致");
         self.report.add_at(name, failure, path);
     }
 
@@ -482,7 +527,11 @@ impl Smoke<'_> {
             WAIT,
             |seen| matches!(seen, Seen::Response(got) if *got == id),
         )? {
-            return Err(format!("no answer to {method} within {} s", WAIT.as_secs()));
+            return Err(tf!(
+                "no answer to {method} within {} s",
+                "{} 秒内没有收到 {method} 的回答",
+                WAIT.as_secs()
+            ));
         }
         Ok((
             self.responses.remove(&id).unwrap_or_default(),
@@ -544,9 +593,10 @@ impl Smoke<'_> {
         let key = if large { "message" } else { "messageOther" };
         let (length, limit) = (self.session.last_len, nodes::limit(key));
         if length > limit {
-            let name = method.map_or("a response".to_owned(), str::to_owned);
-            self.problems.push(format!(
-                "{name} has {length} bytes, over the limit {key} of {limit}"
+            let name = method.map_or(t!("a response", "响应").to_owned(), str::to_owned);
+            self.problems.push(tf!(
+                "{name} has {length} bytes, over the limit {key} of {limit}",
+                "{name} 有 {length} 字节，超过了限制 {key} 的 {limit}"
             ));
         }
     }
@@ -555,7 +605,11 @@ impl Smoke<'_> {
     fn absorb(&mut self, message: &Value) -> Seen {
         if message["jsonrpc"] != "2.0" {
             self.report.warn(
-                "a message of the process has no jsonrpc field with the value 2.0".to_owned(),
+                t!(
+                    "a message of the process has no jsonrpc field with the value 2.0",
+                    "进程的一条消息没有值为 2.0 的 jsonrpc 字段"
+                )
+                .to_owned(),
             );
         }
         let params = &message["params"];
@@ -565,7 +619,8 @@ impl Smoke<'_> {
             (Some("winc/render"), None) => {
                 let page = params["page"].as_str().unwrap_or_default().to_owned();
                 for problem in nodes::check_render(params) {
-                    self.problems.push(format!("page {page}: {problem}"));
+                    self.problems
+                        .push(tf!("page {page}: {problem}", "页面 {page}：{problem}"));
                 }
                 let list = params["nodes"].as_array().cloned().unwrap_or_default();
                 self.nodes.insert(page.clone(), list);
@@ -573,8 +628,11 @@ impl Smoke<'_> {
             }
             (Some("winc/update"), None) => {
                 for problem in nodes::check_update(params) {
-                    self.problems
-                        .push(format!("update of {}: {problem}", params["id"]));
+                    self.problems.push(tf!(
+                        "update of {}: {problem}",
+                        "更新 {}：{problem}",
+                        params["id"]
+                    ));
                 }
             }
             (Some("winc/notify"), None) => {
@@ -587,8 +645,9 @@ impl Smoke<'_> {
                     .as_array()
                     .is_some_and(|known| known.iter().any(|name| name == method));
                 if !known {
-                    self.report.warn(format!(
-                        "the process sent {method}, which Winc does not know"
+                    self.report.warn(tf!(
+                        "the process sent {method}, which Winc does not know",
+                        "进程发送了 {method}，Winc 不认识它"
                     ));
                 }
             }
@@ -597,14 +656,20 @@ impl Smoke<'_> {
                     self.responses.insert(id, message.clone());
                     return Seen::Response(id);
                 }
-                self.report.warn(format!(
-                    "the process answered with the id {id}, which matches no request"
+                self.report.warn(tf!(
+                    "the process answered with the id {id}, which matches no request",
+                    "进程回答了 id {id}，但没有请求与之对应"
                 ));
                 self.stray.push(compact(message));
             }
             (None, None) => {
-                self.report
-                    .warn("a message of the process has neither a method nor an id".to_owned());
+                self.report.warn(
+                    t!(
+                        "a message of the process has neither a method nor an id",
+                        "进程的一条消息既没有 method 也没有 id"
+                    )
+                    .to_owned(),
+                );
                 self.stray.push(compact(message));
             }
         }
@@ -613,15 +678,17 @@ impl Smoke<'_> {
 
     fn answer(&mut self, method: &str, id: &Value, params: &Value) {
         if !(id.is_i64() || id.as_str().is_some_and(|text| text.len() <= 1024)) {
-            return self
-                .report
-                .warn(format!("a request of the process has the invalid id {id}"));
+            return self.report.warn(tf!(
+                "a request of the process has the invalid id {id}",
+                "进程的一个请求带有无效的 id {id}"
+            ));
         }
         let outcome = if method == "winc/readFile" {
             self.read_file(params)
         } else {
-            self.report.warn(format!(
-                "the process sent {method}, which wp test does not answer"
+            self.report.warn(tf!(
+                "the process sent {method}, which wp test does not answer",
+                "进程发送了 {method}，wp test 不会回答它"
             ));
             Err((-32007, "wp test does not answer this request".to_owned()))
         };
@@ -641,7 +708,13 @@ impl Smoke<'_> {
             .iter()
             .any(|key| !params[*key].is_null())
         {
-            self.report.warn("the process sent winc/readFile with chunks or other options, which wp test does not answer".to_owned());
+            self.report.warn(
+                t!(
+                    "the process sent winc/readFile with chunks or other options, which wp test does not answer",
+                    "进程发送的 winc/readFile 带有分块或其他选项，wp test 不会回答这样的请求"
+                )
+                .to_owned(),
+            );
             return Err((-32007, "wp test reads whole files only".to_owned()));
         }
         if !params["remote"].is_null() {
@@ -689,18 +762,22 @@ fn opened(document: u64, path: Value, language: &str, text: &str) -> Value {
 /// What is wrong with the answer to `winc/completion`.
 fn completion_failure(response: &Value) -> Option<String> {
     if let Some(error) = response.get("error") {
-        return Some(format!("answered with the error {error}"));
+        return Some(tf!("answered with the error {error}", "回答了错误 {error}"));
     }
     let Some(items) = response["result"]["items"].as_array() else {
-        return Some(format!(
+        return Some(tf!(
             "the result has no items array: {}",
+            "结果中没有 items 数组：{}",
             compact(&response["result"])
         ));
     };
     let unnamed = items
         .iter()
         .position(|item| item["label"].as_str().is_none_or(str::is_empty))?;
-    Some(format!("items[{unnamed}] has no label"))
+    Some(tf!(
+        "items[{unnamed}] has no label",
+        "items[{unnamed}] 没有 label"
+    ))
 }
 
 fn strings(value: &Value) -> Vec<String> {

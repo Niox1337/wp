@@ -11,6 +11,7 @@ use crate::check::notices::recognised;
 use crate::check::{self, Level, finding_json, read_text};
 use crate::development::{DOCS, publish, try_steps};
 use crate::init::{Asker, Question, failure, folder_problem, plugin_folder};
+use crate::lang::{t, tf};
 use crate::plugin::{Declarative, Kind, License, Plugin, registry_id};
 use crate::project::{Project, strip_jsonc};
 use crate::steps::Steps;
@@ -26,24 +27,39 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp import",
-        "turn a VS Code extension into a plugin that the registry accepts",
+        t!(
+            "turn a VS Code extension into a plugin that the registry accepts",
+            "把 VS Code 扩展转换成 Winc Registry 接受的插件"
+        ),
         SPEC.usage,
         &[
             (
-                "What it does",
-                "Runs winc plugin import-vscode on the extension folder into plugins/<last part of the id> of\n\
-                 the current repository, then adds what Winc leaves: the members $schema, manifestVersion,\n\
-                 type and license (read from the package.json of the extension), the LICENSE of the extension\n\
-                 and a README.md, CHANGELOG.md and DEVELOPMENT.md. It ends with the checks of wp check and\n\
-                 lists what the extension had that was not converted.\n\
-                 \n\
-                 An existing folder is never overwritten. An extension without a license cannot be\n\
-                 published without the permission of its author, and no LICENSE is written for it.",
+                t!("What it does", "功能"),
+                t!(
+                    "Runs winc plugin import-vscode on the extension folder into plugins/<last part of the id> of\n\
+                     the current repository, then adds what Winc leaves: the members $schema, manifestVersion,\n\
+                     type and license (read from the package.json of the extension), the LICENSE of the extension\n\
+                     and a README.md, CHANGELOG.md and DEVELOPMENT.md. It ends with the checks of wp check and\n\
+                     lists what the extension had that was not converted.\n\
+                     \n\
+                     An existing folder is never overwritten. An extension without a license cannot be\n\
+                     published without the permission of its author, and no LICENSE is written for it.",
+                    "对扩展目录运行 winc plugin import-vscode，输出到当前仓库的 plugins/<id 的最后一段>，然后补上\n\
+                     Winc 没有生成的内容：$schema、manifestVersion、type 和 license 字段（license 从扩展的\n\
+                     package.json 读取）、扩展的 LICENSE，以及 README.md、CHANGELOG.md 和 DEVELOPMENT.md。\n\
+                     最后运行 wp check 的检查，并列出扩展里没有被转换的内容。\n\
+                     \n\
+                     已有的目录不会被覆盖。没有许可证的扩展未经作者许可不能发布，也不会为它写入 LICENSE。"
+                ),
             ),
             (
-                "Flags",
-                "--id ID  The plugin id, two or more parts such as acme.dusk. Without it the id is\n\
-                 \x20        publisher.name of the extension, or it is asked when that does not fit",
+                t!("Flags", "本命令的选项"),
+                t!(
+                    "--id ID  The plugin id, two or more parts such as acme.dusk. Without it the id is\n\
+                     \x20        publisher.name of the extension, or it is asked when that does not fit",
+                    "--id ID  插件 ID，由两段或更多部分组成，例如 acme.dusk。不指定时 id 为扩展的\n\
+                     \x20        publisher.name，不合适时会询问"
+                ),
             ),
         ],
     )
@@ -256,7 +272,7 @@ fn development(project: &Project, extension: &str, license: bool, directory: &st
         text.push_str(&format!("- `{path}`: {purpose}\n"));
     }
     text.push_str("\n## Try it in Winc\n\n");
-    for (index, step) in try_steps(&plugin, ".").iter().enumerate() {
+    for (index, (step, _)) in try_steps(&plugin, ".").iter().enumerate() {
         text.push_str(&format!("{}. {step}\n", index + 1));
     }
     text.push_str(
@@ -280,11 +296,10 @@ fn development(project: &Project, extension: &str, license: bool, directory: &st
 }
 
 fn import(args: &args::Args, steps: &mut Steps) -> Result<Value, String> {
-    let extension = args
-        .positionals
-        .first()
-        .map(PathBuf::from)
-        .ok_or("give the folder of the VS Code extension")?;
+    let extension = args.positionals.first().map(PathBuf::from).ok_or(t!(
+        "give the folder of the VS Code extension",
+        "请给出 VS Code 扩展的目录"
+    ))?;
     let manifest_path = extension.join("package.json");
     let text = fs::read_to_string(&manifest_path)
         .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
@@ -298,10 +313,13 @@ fn import(args: &args::Args, steps: &mut Steps) -> Result<Value, String> {
         inquire::set_global_render_config(style::theme());
     }
     asker.section(
-        "Plugin id",
-        "Winc Registry ids have two or more parts separated by dots, such as acme.dusk.",
+        t!("Plugin id", "插件 ID"),
+        t!(
+            "Winc Registry ids have two or more parts separated by dots, such as acme.dusk.",
+            "Winc Registry 的 id 由两段或更多用点分隔的部分组成，例如 acme.dusk。"
+        ),
     );
-    let mut question = Question::new("id", "Plugin id");
+    let mut question = Question::new("id", t!("Plugin id", "插件 ID"));
     question.default = Some(suggested.as_str()).filter(|id| registry_id(id));
     question.initial = &suggested;
     let id = asker
@@ -309,7 +327,11 @@ fn import(args: &args::Args, steps: &mut Steps) -> Result<Value, String> {
             if registry_id(id) {
                 Ok(())
             } else {
-                Err("an id needs two or more parts of lowercase letters, digits, - and _ separated by dots".to_owned())
+                Err(t!(
+                    "an id needs two or more parts of lowercase letters, digits, - and _ separated by dots",
+                    "id 需要由两段或更多用点分隔的部分组成，每部分只含小写字母、数字、- 和 _"
+                )
+                .to_owned())
             }
         })
         .map_err(failure)?;
@@ -320,12 +342,17 @@ fn import(args: &args::Args, steps: &mut Steps) -> Result<Value, String> {
     }
     let (status, output) = winc::import_vscode(&winc, &extension, &folder)?;
     if !folder.join("plugin.json").is_file() {
-        return Err(format!(
+        return Err(tf!(
             "winc could not convert the extension ({status})\n{}",
+            "winc 无法转换这个扩展（{status}）\n{}",
             output.trim()
         ));
     }
-    steps.done(&format!("convert the extension into {}", folder.display()));
+    steps.done(&tf!(
+        "convert the extension into {}",
+        "把扩展转换到 {}",
+        folder.display()
+    ));
 
     let license_text = license_file(&extension);
     let license = license_id(&package, license_text.as_deref());
@@ -339,11 +366,17 @@ fn import(args: &args::Args, steps: &mut Steps) -> Result<Value, String> {
         text = edit::set(&text, &["license"], &json!(license))?;
     }
     fs::write(&manifest, text).map_err(|error| format!("{}: {error}", manifest.display()))?;
-    steps.done("add manifestVersion, type and license to plugin.json");
+    steps.done(t!(
+        "add manifestVersion, type and license to plugin.json",
+        "给 plugin.json 添加 manifestVersion、type 和 license"
+    ));
     if let Some(license_text) = &license_text {
         let path = folder.join("LICENSE");
         fs::write(&path, license_text).map_err(|error| format!("{}: {error}", path.display()))?;
-        steps.done("copy the license of the extension to LICENSE");
+        steps.done(t!(
+            "copy the license of the extension to LICENSE",
+            "把扩展的许可证复制到 LICENSE"
+        ));
     }
 
     let project = Project::open(Some(&folder))?;
@@ -377,7 +410,10 @@ fn import(args: &args::Args, steps: &mut Steps) -> Result<Value, String> {
         let path = folder.join(name);
         fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
     }
-    steps.done("write README.md, CHANGELOG.md and DEVELOPMENT.md");
+    steps.done(t!(
+        "write README.md, CHANGELOG.md and DEVELOPMENT.md",
+        "写入 README.md、CHANGELOG.md 和 DEVELOPMENT.md"
+    ));
 
     let left_out: Vec<&str> = output
         .lines()
@@ -388,8 +424,11 @@ fn import(args: &args::Args, steps: &mut Steps) -> Result<Value, String> {
         })
         .collect();
     steps.section(
-        "Left out",
-        "What the extension has and Winc did not convert.",
+        t!("Left out", "未转换"),
+        t!(
+            "What the extension has and Winc did not convert.",
+            "扩展里有但 Winc 没有转换的内容。"
+        ),
     );
     for line in &left_out {
         steps.say(&format!("  {line}"));
@@ -397,15 +436,24 @@ fn import(args: &args::Args, steps: &mut Steps) -> Result<Value, String> {
     match (&license, &license_text) {
         (None, None) => steps.say(&format!(
             "  {}",
-            style::dim("The extension has no license. The plugin cannot be published without the permission of its author, so no LICENSE was written.")
+            style::dim(t!(
+                "The extension has no license. The plugin cannot be published without the permission of its author, so no LICENSE was written.",
+                "扩展没有许可证。插件未经作者许可不能发布，所以没有写入 LICENSE。"
+            ))
         )),
         (_, None) => steps.say(&format!(
             "  {}",
-            style::dim("The extension has no license file, add a LICENSE before publishing.")
+            style::dim(t!(
+                "The extension has no license file, add a LICENSE before publishing.",
+                "扩展没有许可证文件，发布前请添加 LICENSE。"
+            ))
         )),
         (None, Some(_)) => steps.say(&format!(
             "  {}",
-            style::dim("The license of the extension is not a known one, set license in plugin.json.")
+            style::dim(t!(
+                "The license of the extension is not a known one, set license in plugin.json.",
+                "无法识别扩展的许可证，请在 plugin.json 里设置 license。"
+            ))
         )),
         _ => {}
     }
@@ -414,8 +462,11 @@ fn import(args: &args::Args, steps: &mut Steps) -> Result<Value, String> {
     let errors = report.count(Level::Error);
     let warnings = report.count(Level::Warning);
     steps.section(
-        "Checks",
-        &format!("wp check found {errors} errors and {warnings} warnings."),
+        t!("Checks", "检查"),
+        &tf!(
+            "wp check found {errors} errors and {warnings} warnings.",
+            "wp check 发现 {errors} 个错误和 {warnings} 个警告。"
+        ),
     );
     for finding in report
         .findings()

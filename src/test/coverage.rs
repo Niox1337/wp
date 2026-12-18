@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::declared::{applies, contributions};
 use super::nodes;
+use crate::lang::tf;
 use crate::project::Project;
 
 /// The buttons the process drew, as page and button id, and whether one was clicked.
@@ -46,12 +47,20 @@ impl Coverage {
     pub fn missing(&self, project: &Project) -> Vec<String> {
         let mut lines: Vec<String> = (self.buttons.iter())
             .filter(|(_, clicked)| !**clicked)
-            .map(|((page, id), _)| format!("button {id} on page {page}, click it in a scenario"))
+            .map(|((page, id), _)| {
+                tf!(
+                    "button {id} on page {page}, click it in a scenario",
+                    "页面 {page} 上的按钮 {id}，请在场景中点击它"
+                )
+            })
             .collect();
         for entry in contributions(project, "commands") {
             if !entry["command"].is_null() && applies(project, entry) {
                 let id = entry["id"].as_str().unwrap_or_default();
-                lines.push(format!("command {id}, run it with wp dev"));
+                lines.push(tf!(
+                    "command {id}, run it with wp dev",
+                    "命令 {id}，请用 wp dev 运行它"
+                ));
             }
         }
         let tests = project.tests_dir();
@@ -63,8 +72,9 @@ impl Coverage {
             .collect();
         for language in languages {
             if !tests.join("formatters").join(language).is_dir() {
-                lines.push(format!(
-                    "formatting of {language}, add files to formatters/{language}/"
+                lines.push(tf!(
+                    "formatting of {language}, add files to formatters/{language}/",
+                    "{language} 的格式化，请在 formatters/{language}/ 中添加文件"
                 ));
             }
         }
@@ -73,7 +83,10 @@ impl Coverage {
             .flat_map(|patterns| patterns.keys())
         {
             if !tests.join(format!("patterns/{id}.txt")).is_file() {
-                lines.push(format!("problem pattern {id}, add patterns/{id}.txt"));
+                lines.push(tf!(
+                    "problem pattern {id}, add patterns/{id}.txt",
+                    "问题模式 {id}，请添加 patterns/{id}.txt"
+                ));
             }
         }
         lines

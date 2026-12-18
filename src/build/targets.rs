@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::{build, configured, shown};
 use crate::args::Args;
+use crate::lang::{t, tf};
 use crate::project::Project;
 use crate::release::{self, archive};
 use crate::style;
@@ -49,7 +50,11 @@ pub fn run(project: &Project, args: &Args) -> ExitCode {
                     println!(
                         "  {} {key:<14} {}",
                         style::dim("-"),
-                        style::dim(&format!("{reason} (GitHub runner: {})", runner(key)))
+                        style::dim(&tf!(
+                            "{reason} (GitHub runner: {})",
+                            "{reason}（GitHub runner：{}）",
+                            runner(key)
+                        ))
                     );
                 }
                 skipped.push((key, reason));
@@ -57,7 +62,7 @@ pub fn run(project: &Project, args: &Args) -> ExitCode {
         }
     }
     if built.is_empty() {
-        return args.fail("no program could be built");
+        return args.fail(t!("no program could be built", "没有任何程序能构建"));
     }
     if json {
         let built: Vec<Value> = (built.iter())
@@ -73,9 +78,10 @@ pub fn run(project: &Project, args: &Args) -> ExitCode {
     } else {
         println!(
             "\n  {}\n",
-            style::dim(
-                "wp release takes the programs from .winc-bin/targets when --artifacts is not given."
-            )
+            style::dim(t!(
+                "wp release takes the programs from .winc-bin/targets when --artifacts is not given.",
+                "没有给出 --artifacts 时，wp release 会从 .winc-bin/targets 中取用程序。"
+            ))
         );
     }
     ExitCode::SUCCESS
@@ -97,8 +103,12 @@ fn runner(key: &str) -> &'static str {
 /// error says why the toolchains here cannot build it.
 fn target(project: &Project, key: &str, folder: &Path) -> Result<PathBuf, String> {
     let os = archive::platform(key);
-    let name = release::program(project, os)
-        .ok_or_else(|| format!("main.command has no program in .winc-bin/ for {os}"))?;
+    let name = release::program(project, os).ok_or_else(|| {
+        tf!(
+            "main.command has no program in .winc-bin/ for {os}",
+            "main.command 中没有适用于 {os} 的 .winc-bin/ 程序"
+        )
+    })?;
     let stem = name.strip_suffix(".exe").unwrap_or(&name);
     let file = if os == "windows" {
         format!("{stem}.exe")
@@ -113,8 +123,13 @@ fn target(project: &Project, key: &str, folder: &Path) -> Result<PathBuf, String
     let made = compile(project, key, &file, &out)?;
     if made != out {
         let _ = fs::remove_file(&out);
-        fs::copy(&made, &out)
-            .map_err(|error| format!("cannot copy {}: {error}", made.display()))?;
+        fs::copy(&made, &out).map_err(|error| {
+            tf!(
+                "cannot copy {}: {error}",
+                "无法复制 {}：{error}",
+                made.display()
+            )
+        })?;
     }
     Ok(out)
 }
@@ -123,7 +138,10 @@ fn target(project: &Project, key: &str, folder: &Path) -> Result<PathBuf, String
 /// `file`. Go writes it to `out` itself.
 fn compile(project: &Project, key: &str, file: &str, out: &Path) -> Result<PathBuf, String> {
     let folder = &project.folder;
-    let single = "the build of this plugin makes a program for this machine only";
+    let single = t!(
+        "the build of this plugin makes a program for this machine only",
+        "这个插件的构建只会生成适用于本机的程序"
+    );
     if configured(project)?.is_some() {
         return own_platform(project, key, single);
     }
@@ -154,7 +172,10 @@ fn compile(project: &Project, key: &str, file: &str, out: &Path) -> Result<PathB
         Ok(folder.join(prefix).join("bin").join(file))
     } else if folder.join("CMakeLists.txt").is_file() {
         if !runs("zig") {
-            let reason = "cmake cross-compiles through zig cc and zig was not found";
+            let reason = t!(
+                "cmake cross-compiles through zig cc and zig was not found",
+                "cmake 通过 zig cc 交叉编译，但找不到 zig"
+            );
             return own_platform(project, key, reason);
         }
         let dir = format!("build/{key}");
@@ -178,7 +199,12 @@ fn compile(project: &Project, key: &str, file: &str, out: &Path) -> Result<PathB
             .iter()
             .map(|dir| folder.join(dir).join(file))
             .find(|path| path.is_file())
-            .ok_or_else(|| format!("the cmake build did not produce {file}"))
+            .ok_or_else(|| {
+                tf!(
+                    "the cmake build did not produce {file}",
+                    "cmake 构建没有生成 {file}"
+                )
+            })
     } else {
         own_platform(project, key, single)
     }
@@ -191,7 +217,7 @@ fn own_platform(project: &Project, key: &str, reason: &str) -> Result<PathBuf, S
     }
     build(project, true)?
         .program
-        .ok_or_else(|| "main.command names no program".to_owned())
+        .ok_or_else(|| t!("main.command names no program", "main.command 没有指向程序").to_owned())
 }
 
 /// The target of Zig for a platform and architecture of a key.
@@ -207,7 +233,7 @@ fn rust(folder: &Path, os: &str, arch: &str, file: &str) -> Result<PathBuf, Stri
     let installed = Command::new("rustup")
         .args(["target", "list", "--installed"])
         .output()
-        .map_err(|_| "rustup was not found".to_owned())?;
+        .map_err(|_| t!("rustup was not found", "找不到 rustup").to_owned())?;
     let installed = String::from_utf8_lossy(&installed.stdout).into_owned();
     let arch = if arch == "x64" { "x86_64" } else { "aarch64" };
     let native = match os {
@@ -221,8 +247,10 @@ fn rust(folder: &Path, os: &str, arch: &str, file: &str) -> Result<PathBuf, Stri
             .args(["zigbuild", "--version"])
             .output()
             .is_ok_and(|output| output.status.success());
-    let mut failure =
-        format!("the Rust target {native} is not installed, rustup target add installs it");
+    let mut failure = tf!(
+        "the Rust target {native} is not installed, rustup target add installs it",
+        "没有安装 Rust 目标平台 {native}，可用 rustup target add 安装"
+    );
     for (triple, subcommand) in [(&native, "build"), (&zig, "zigbuild")] {
         if (subcommand == "zigbuild" && !zigbuild) || !installed.lines().any(|line| line == triple)
         {
@@ -255,9 +283,12 @@ fn attempt(command: &mut Command, folder: &Path, label: &str) -> Result<(), Stri
     let program = command.get_program().to_string_lossy().into_owned();
     let output = command.current_dir(folder).output().map_err(|error| {
         if error.kind() == ErrorKind::NotFound {
-            format!("{program} was not found")
+            tf!("{program} was not found", "找不到 {program}")
         } else {
-            format!("cannot run {program}: {error}")
+            tf!(
+                "cannot run {program}: {error}",
+                "无法运行 {program}：{error}"
+            )
         }
     })?;
     if output.status.success() {
@@ -272,5 +303,5 @@ fn attempt(command: &mut Command, folder: &Path, label: &str) -> Result<(), Stri
         .or(lines.last())
         .copied()
         .unwrap_or_default();
-    Err(format!("{label} failed: {line}"))
+    Err(tf!("{label} failed: {line}", "{label} 失败：{line}"))
 }

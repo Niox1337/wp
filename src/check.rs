@@ -16,6 +16,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::args::{self, Spec};
+use crate::lang::{self, t, tf};
 use crate::project::Project;
 use crate::{ci, style, winc};
 
@@ -31,30 +32,50 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp check",
-        "report problems in a plugin before it is loaded or published",
+        t!(
+            "report problems in a plugin before it is loaded or published",
+            "在加载或发布插件前报告其中的问题"
+        ),
         SPEC.usage,
         &[
             (
-                "What it does",
-                "Runs winc plugin check when Winc is found, then checks the registry rules, the versions in\n\
-                 plugin.json, the process manifest and CHANGELOG.md, locale keys, paths, the dependencies of a\n\
-                 process that runs from source, the license text, vendored code, and what the README says about\n\
-                 programs and platforms. Explains what each permission allows, and looks for network use,\n\
-                 telemetry, code loaded at run time, shell subprocesses, minified source and secrets.\n\
-                 \n\
-                 In the official plugins repository it also runs scripts/validate.py and reports its lines\n\
-                 for this plugin as official.validate, and leaves out the note about the reserved winc.\n\
-                 namespace.\n\
-                 \n\
-                 wp explain CODE tells what a finding means.\n\
-                 \n\
-                 The exit code is 1 when there are errors. Warnings do not change it.",
+                t!("What it does", "功能"),
+                t!(
+                    "Runs winc plugin check when Winc is found, then checks the registry rules, the versions in\n\
+                     plugin.json, the process manifest and CHANGELOG.md, locale keys, paths, the dependencies of a\n\
+                     process that runs from source, the license text, vendored code, and what the README says about\n\
+                     programs and platforms. Explains what each permission allows, and looks for network use,\n\
+                     telemetry, code loaded at run time, shell subprocesses, minified source and secrets.\n\
+                     \n\
+                     In the official plugins repository it also runs scripts/validate.py and reports its lines\n\
+                     for this plugin as official.validate, and leaves out the note about the reserved winc.\n\
+                     namespace.\n\
+                     \n\
+                     wp explain CODE tells what a finding means.\n\
+                     \n\
+                     The exit code is 1 when there are errors. Warnings do not change it.",
+                    "找到 Winc 时先运行 winc plugin check，再检查 Winc Registry 的规则、plugin.json 里的版本、\n\
+                     进程清单和 CHANGELOG.md、本地化键、路径、从源码运行的进程的依赖、许可证文本、内置的第三方\n\
+                     代码，以及 README 对程序和平台的说明。还会说明每个权限允许什么，并查找网络访问、遥测、\n\
+                     运行时加载的代码、通过 shell 启动的子进程、压缩过的源码和密钥。\n\
+                     \n\
+                     在官方插件仓库里还会运行 scripts/validate.py，把它针对此插件的输出作为 official.validate\n\
+                     报告，并省略关于保留的 winc. 命名空间的提示。\n\
+                     \n\
+                     wp explain CODE 会说明某条发现的含义。\n\
+                     \n\
+                     有错误时退出码为 1，警告不影响退出码。"
+                ),
             ),
             (
-                "Continuous integration",
-                "--ci turns colors off and, after the normal text, prints one GitHub annotation line for each\n\
-             finding, with the file relative to the repository root. It does not change the exit code and\n\
-             prints nothing extra with --json.",
+                t!("Continuous integration", "持续集成"),
+                t!(
+                    "--ci turns colors off and, after the normal text, prints one GitHub annotation line for each\n\
+                 finding, with the file relative to the repository root. It does not change the exit code and\n\
+                 prints nothing extra with --json.",
+                    "--ci 会关闭颜色，并在正常输出之后为每条发现输出一行 GitHub 注解，文件路径相对于仓库根目录。\n\
+                     它不改变退出码，与 --json 一起使用时不输出额外内容。"
+                ),
             ),
         ],
     )
@@ -99,9 +120,9 @@ pub enum Level {
 impl Level {
     pub fn name(self) -> &'static str {
         match self {
-            Self::Error => "error",
-            Self::Warning => "warning",
-            Self::Note => "note",
+            Self::Error => t!("error", "错误"),
+            Self::Warning => t!("warning", "警告"),
+            Self::Note => t!("note", "提示"),
         }
     }
 }
@@ -253,11 +274,15 @@ pub fn run(args: &[String]) -> ExitCode {
     } else {
         print(&report, &permissions);
         println!(
-            "\n  {}: {}, {}, {}\n",
-            project.id(),
-            counted(errors, "error"),
-            counted(warnings, "warning"),
-            counted(notes, "note")
+            "{}",
+            tf!(
+                "\n  {}: {}, {}, {}\n",
+                "\n  {}: {}，{}，{}\n",
+                project.id(),
+                counted(errors, t!("error", "错误")),
+                counted(warnings, t!("warning", "警告")),
+                counted(notes, t!("note", "提示"))
+            )
         );
         if ci {
             annotate(&project, &report);
@@ -370,7 +395,10 @@ fn winc_findings(winc: Option<&Path>, project: &Project, report: &mut Report) ->
                 .add(
                     Level::Note,
                     "winc.not-run",
-                    format!("The checks of Winc did not run: {error}"),
+                    tf!(
+                        "The checks of Winc did not run: {error}",
+                        "Winc 的检查没有运行：{error}"
+                    ),
                 )
                 .docs("usage/cli/#check");
             return false;
@@ -423,8 +451,12 @@ fn location(text: &str) -> (String, Option<usize>) {
 
 /// `count` and the noun in the singular or the plural, with the number in the accent color.
 fn counted(count: usize, noun: &str) -> String {
+    let number = style::accent(&count.to_string());
+    if lang::chinese() {
+        return format!("{number} 个{noun}");
+    }
     let plural = if count == 1 { "" } else { "s" };
-    format!("{} {noun}{plural}", style::accent(&count.to_string()))
+    format!("{number} {noun}{plural}")
 }
 
 pub fn finding_json(finding: &Finding) -> Value {
@@ -449,15 +481,25 @@ fn print(report: &Report, permissions: &[Permission]) {
     let sections = [
         (
             Level::Error,
-            "Errors",
-            "These stop Winc or the registry from accepting the plugin.",
+            t!("Errors", "错误"),
+            t!(
+                "These stop Winc or the registry from accepting the plugin.",
+                "这些问题会让 Winc 或 Winc Registry 不接受此插件。"
+            ),
         ),
         (
             Level::Warning,
-            "Warnings",
-            "Allowed, but a reviewer or a user is likely to object.",
+            t!("Warnings", "警告"),
+            t!(
+                "Allowed, but a reviewer or a user is likely to object.",
+                "可以通过，但审核者或用户很可能会提出异议。"
+            ),
         ),
-        (Level::Note, "Notes", "For your information."),
+        (
+            Level::Note,
+            t!("Notes", "提示"),
+            t!("For your information.", "仅供参考。"),
+        ),
     ];
     for (level, title, explanation) in sections {
         let found: Vec<&Finding> = report
@@ -485,24 +527,40 @@ fn print(report: &Report, permissions: &[Permission]) {
         }
     }
     style::section(
-        "Permissions",
-        "What the user is asked to approve, and a narrower form when one would work.",
+        t!("Permissions", "权限"),
+        t!(
+            "What the user is asked to approve, and a narrower form when one would work.",
+            "用户需要批准的权限，以及在可行时更窄的写法。"
+        ),
     );
     if permissions.is_empty() {
-        println!("  {}", style::dim("The plugin declares no permissions."));
+        println!(
+            "  {}",
+            style::dim(t!(
+                "The plugin declares no permissions.",
+                "此插件没有声明权限。"
+            ))
+        );
     }
     for permission in permissions {
         println!("  {}", style::bold(&permission.value.to_string()));
         println!(
             "    {}",
-            style::dim(&format!("Allows: {}", permission.allows))
+            style::dim(&tf!("Allows: {}", "允许：{}", permission.allows))
         );
         println!(
             "    {}",
-            style::dim(&format!("Approval dialog: {}", permission.dialog))
+            style::dim(&tf!(
+                "Approval dialog: {}",
+                "确认对话框：{}",
+                permission.dialog
+            ))
         );
         if let Some(narrower) = &permission.narrower {
-            println!("    Narrower: {narrower}");
+            println!(
+                "    {}",
+                tf!("Narrower: {narrower}", "更窄的写法：{narrower}")
+            );
         }
     }
 }

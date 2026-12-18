@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::Path;
 
+use crate::lang::tf;
+
 /// The license holder line of the official plugins.
 pub const HOLDER: &str = "2026 DEEIX-AI";
 
@@ -47,7 +49,12 @@ pub fn add_row(
             line.strip_prefix("### ")
                 .is_some_and(|text| text.trim() == section)
         })
-        .ok_or_else(|| format!("README.md has no heading \"{section}\""))?;
+        .ok_or_else(|| {
+            tf!(
+                "README.md has no heading \"{section}\"",
+                "README.md 中没有标题 \"{section}\""
+            )
+        })?;
     let start = lines[heading + 1..]
         .iter()
         .take_while(|line| !line.starts_with('#'))
@@ -58,7 +65,12 @@ pub fn add_row(
                 .get(start + 1)
                 .is_some_and(|line| line.starts_with('|'))
         })
-        .ok_or_else(|| format!("README.md has no table under \"{section}\""))?;
+        .ok_or_else(|| {
+            tf!(
+                "README.md has no table under \"{section}\"",
+                "README.md 的 \"{section}\" 下没有表格"
+            )
+        })?;
     let widths: Vec<usize> = lines[start + 1]
         .trim()
         .trim_matches('|')

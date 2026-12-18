@@ -4,6 +4,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
+use crate::lang::{t, tf};
+
 /// The Winc program to use: `flag`, then the `WINC` environment variable, then `winc` on the
 /// `PATH`, then the places the Winc installers put it.
 pub fn find(flag: Option<&Path>) -> Result<PathBuf, String> {
@@ -13,9 +15,13 @@ pub fn find(flag: Option<&Path>) -> Result<PathBuf, String> {
     if let Some(path) = env::var_os("WINC").filter(|path| !path.is_empty()) {
         return existing(Path::new(&path), "WINC");
     }
-    on_path()
-        .or_else(installed)
-        .ok_or_else(|| "winc was not found, install Winc or pass --winc PATH".to_owned())
+    on_path().or_else(installed).ok_or_else(|| {
+        t!(
+            "winc was not found, install Winc or pass --winc PATH",
+            "没有找到 winc，请安装 Winc 或用 --winc PATH 指定"
+        )
+        .to_owned()
+    })
 }
 
 /// `path` when it is a file, otherwise an error that names where the path came from.
@@ -23,8 +29,9 @@ fn existing(path: &Path, origin: &str) -> Result<PathBuf, String> {
     if path.is_file() {
         Ok(path.to_path_buf())
     } else {
-        Err(format!(
+        Err(tf!(
             "{origin} points to {}, which is not a file",
+            "{origin} 指向 {}，但它不是文件",
             path.display()
         ))
     }
@@ -91,7 +98,13 @@ pub fn check(winc: &Path, folder: &Path) -> Result<(ExitStatus, String), String>
         .arg(folder)
         .env("LC_ALL", "C")
         .output()
-        .map_err(|error| format!("cannot run {}: {error}", winc.display()))?;
+        .map_err(|error| {
+            tf!(
+                "cannot run {}: {error}",
+                "无法运行 {}：{error}",
+                winc.display()
+            )
+        })?;
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     Ok((output.status, text))
@@ -107,13 +120,23 @@ pub fn pack(winc: &Path, folder: &Path, output: &Path) -> Result<(), String> {
         .arg(output)
         .env("LC_ALL", "C")
         .output()
-        .map_err(|error| format!("cannot run {}: {error}", winc.display()))?;
+        .map_err(|error| {
+            tf!(
+                "cannot run {}: {error}",
+                "无法运行 {}：{error}",
+                winc.display()
+            )
+        })?;
     if result.status.success() {
         return Ok(());
     }
     let mut text = String::from_utf8_lossy(&result.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&result.stderr));
-    Err(format!("winc plugin pack failed:\n{}", text.trim_end()))
+    Err(tf!(
+        "winc plugin pack failed:\n{}",
+        "winc plugin pack 失败：\n{}",
+        text.trim_end()
+    ))
 }
 
 /// The `config.json` of the user's own Winc: the `data` folder beside a portable `winc.exe`,
@@ -152,7 +175,13 @@ pub fn import_vscode(
         .arg(folder)
         .env("LC_ALL", "C")
         .output()
-        .map_err(|error| format!("cannot run {}: {error}", winc.display()))?;
+        .map_err(|error| {
+            tf!(
+                "cannot run {}: {error}",
+                "无法运行 {}：{error}",
+                winc.display()
+            )
+        })?;
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.status.success() {
         text.push_str(&String::from_utf8_lossy(&output.stderr));

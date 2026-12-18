@@ -20,6 +20,7 @@ use crate::args::{self, Spec};
 use crate::development::{DOCS, try_steps};
 use crate::git;
 use crate::guide;
+use crate::lang::{t, tf};
 use crate::plugin::{Kind, License, Plugin};
 use crate::project::repository_root;
 use crate::style;
@@ -86,7 +87,13 @@ pub fn run(args: &[String]) -> ExitCode {
             if json {
                 println!("{}", json!({ "error": "cancelled" }));
             } else {
-                println!("\n{}", style::dim("Cancelled. Nothing was written."));
+                println!(
+                    "\n{}",
+                    style::dim(t!(
+                        "Cancelled. Nothing was written.",
+                        "已取消，没有写入任何内容。"
+                    ))
+                );
             }
             return ExitCode::from(130);
         }
@@ -174,15 +181,21 @@ fn banner() {
     println!(
         "  {}  {}",
         style::accent("◆ wp"),
-        style::bold("New Winc plugin")
+        style::bold(t!("New Winc plugin", "新建 Winc 插件"))
     );
     println!(
         "  {}",
-        style::dim("Answer a few questions and wp writes a plugin folder that Winc loads as is.")
+        style::dim(t!(
+            "Answer a few questions and wp writes a plugin folder that Winc loads as is.",
+            "回答几个问题，wp 就会写出一个 Winc 可以直接加载的插件目录。"
+        ))
     );
     println!(
         "  {}",
-        style::dim("Use ↑ ↓ to move, space to tick, enter to confirm, esc to cancel.")
+        style::dim(t!(
+            "Use ↑ ↓ to move, space to tick, enter to confirm, esc to cancel.",
+            "用 ↑ ↓ 移动，空格勾选，回车确认，esc 取消。"
+        ))
     );
 }
 
@@ -209,8 +222,12 @@ pub fn folder_problem(folder: &Path) -> Option<String> {
         Ok(mut entries) => entries
             .next()
             .is_some()
-            .then(|| format!("{} is not empty.", folder.display())),
-        Err(_) if folder.exists() => Some(format!("{} is not a folder.", folder.display())),
+            .then(|| tf!("{} is not empty.", "{} 不是空的。", folder.display())),
+        Err(_) if folder.exists() => Some(tf!(
+            "{} is not a folder.",
+            "{} 不是目录。",
+            folder.display()
+        )),
         Err(_) => None,
     }
 }
@@ -224,13 +241,16 @@ fn summary(
     detected: bool,
     readme: bool,
 ) {
-    style::section("Summary", "");
+    style::section(t!("Summary", "摘要"), "");
     let row =
-        |label: &str, value: &str| println!("  {} {value}", style::dim(&format!("{label:<8}")));
+        |label: &str, value: &str| println!("  {} {value}", style::dim(&style::pad(label, 8)));
     row("id", &style::bold(&plugin.id));
-    row("name", &plugin.name);
-    row("license", plugin.license.spdx());
-    row("folder", &style::code(&folder.display().to_string()));
+    row(t!("name", "名称"), &plugin.name);
+    row(t!("license", "许可证"), plugin.license.spdx());
+    row(
+        t!("folder", "目录"),
+        &style::code(&folder.display().to_string()),
+    );
     let root = repository_root(folder);
     let guides: Vec<String> = (agent.files().iter())
         .map(|(name, _)| root.join(name).display().to_string())
@@ -239,39 +259,52 @@ fn summary(
         row("agent", &style::code(&guides.join(", ")));
     }
     if repository {
-        row("repo", &style::code(&repository::NAMES.join(", ")));
+        row(
+            t!("repo", "仓库"),
+            &style::code(&repository::NAMES.join(", ")),
+        );
     }
     let source = if plugin.official {
-        "as in the official plugins"
+        t!("as in the official plugins", "与官方插件一致")
     } else if detected {
-        "from winc --version"
+        t!("from winc --version", "来自 winc --version")
     } else {
-        "winc was not found"
+        t!("winc was not found", "没有找到 winc")
     };
     row(
         "winc",
-        &format!("{}  {}", plugin.winc, style::dim(&format!("({source})"))),
+        &format!(
+            "{}  {}",
+            plugin.winc,
+            style::dim(&tf!("({source})", "（{source}）"))
+        ),
     );
     if readme {
         row(
             "readme",
-            "a row is added to the README.md at the repository root",
+            t!(
+                "a row is added to the README.md at the repository root",
+                "在仓库根目录的 README.md 里添加一行"
+            ),
         );
     }
     match &plugin.kind {
         Kind::Declarative(declarative) => {
-            row("kind", "declarative");
+            row(t!("kind", "类型"), t!("declarative", "声明式"));
             let programs = declarative.programs();
             if !programs.is_empty() {
-                row("starts", &programs.join(", "));
+                row(t!("starts", "启动"), &programs.join(", "));
             }
         }
         Kind::Code(code) => {
-            row("kind", "code");
+            row(t!("kind", "类型"), t!("code", "代码"));
             match code.runtime.entry() {
-                Some(entry) => row("entry", entry),
-                None if code.built() => row("program", "built into .winc-bin"),
-                None => row("command", &code.words().join(" ")),
+                Some(entry) => row(t!("entry", "入口"), entry),
+                None if code.built() => row(
+                    t!("program", "程序"),
+                    t!("built into .winc-bin", "构建到 .winc-bin"),
+                ),
+                None => row(t!("command", "命令"), &code.words().join(" ")),
             }
         }
     }
@@ -343,7 +376,7 @@ fn is_empty_repository(root: &Path) -> bool {
 /// Prints the files written and the steps to try the plugin.
 fn report(plan: &Plan, kept: &[PathBuf]) {
     let folder = plan.folder.display().to_string();
-    style::section("Created", "");
+    style::section(t!("Created", "已创建"), "");
     for (path, _) in plan.plugin.files(&directory(&plan.folder)) {
         println!(
             "  {} {}",
@@ -359,7 +392,7 @@ fn report(plan: &Plan, kept: &[PathBuf]) {
                 "  {} {} {}",
                 style::dim("="),
                 style::code(&path.display().to_string()),
-                style::dim("kept, it already exists")
+                style::dim(t!("kept, it already exists", "已保留，它已经存在"))
             );
         } else {
             println!(
@@ -374,7 +407,7 @@ fn report(plan: &Plan, kept: &[PathBuf]) {
             "  {} {} {}",
             style::dim("~"),
             style::code(&root.join("README.md").display().to_string()),
-            style::dim("row added")
+            style::dim(t!("row added", "已添加一行"))
         );
     }
     if plan.repository {
@@ -387,32 +420,36 @@ fn report(plan: &Plan, kept: &[PathBuf]) {
         }
     }
     style::section(
-        "Next steps",
+        t!("Next steps", "后续步骤"),
         if plan.plugin.official {
             ""
         } else {
-            "DEVELOPMENT.md in the folder has these steps, how to publish the plugin and links\n\
-             for everything it uses."
+            t!(
+                "DEVELOPMENT.md in the folder has these steps, how to publish the plugin and links\n\
+                 for everything it uses.",
+                "目录里的 DEVELOPMENT.md 有这些步骤、发布插件的方法，以及它用到的所有内容的链接。"
+            )
         },
     );
     for (index, step) in try_steps(&plan.plugin, &folder).iter().enumerate() {
         println!(
             "  {} {}",
             style::accent(&format!("{}.", index + 1)),
-            highlight(step)
+            highlight(t!(&step.0, &step.1))
         );
     }
     if let License::Other(spdx) = &plan.plugin.license {
         println!();
         println!(
             "  {}",
-            highlight(&format!(
-                "Add the text of `{spdx}` to `{folder}/LICENSE` before publishing."
+            highlight(&tf!(
+                "Add the text of `{spdx}` to `{folder}/LICENSE` before publishing.",
+                "发布前，请把 `{spdx}` 的文本加入 `{folder}/LICENSE`。"
             ))
         );
     }
     println!();
-    println!("  {} {DOCS}/", style::dim("Docs:"));
+    println!("  {} {DOCS}/", style::dim(t!("Docs:", "文档:")));
     println!();
 }
 

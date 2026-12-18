@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::lang::{t, tf};
+
 /// What the reader thread found on standard output.
 enum Event {
     /// A message and the length of its body in bytes.
@@ -63,7 +65,13 @@ impl Session {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|error| format!("cannot start {}: {error}", command[0]))?;
+            .map_err(|error| {
+                tf!(
+                    "cannot start {}: {error}",
+                    "无法启动 {}：{error}",
+                    command[0]
+                )
+            })?;
         let started = Instant::now();
         let mut stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
@@ -127,16 +135,25 @@ impl Session {
         }
         let body = message.to_string();
         let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
-        let stdin = self.stdin.as_ref().ok_or("standard input is closed")?;
+        let stdin =
+            (self.stdin.as_ref()).ok_or(t!("standard input is closed", "标准输入已关闭"))?;
         // A frame the thread cannot take makes the receive below fail.
         let _ = stdin.frames.send(frame);
         match stdin.written.recv_timeout(WRITE) {
-            Ok(result) => result.map_err(|error| format!("cannot write to the process: {error}")),
-            Err(RecvTimeoutError::Timeout) => Err(format!(
+            Ok(result) => result.map_err(|error| {
+                tf!(
+                    "cannot write to the process: {error}",
+                    "无法写入进程：{error}"
+                )
+            }),
+            Err(RecvTimeoutError::Timeout) => Err(tf!(
                 "the process did not read its standard input for {} s",
+                "进程在 {} 秒内没有读取标准输入",
                 WRITE.as_secs()
             )),
-            Err(RecvTimeoutError::Disconnected) => Err("standard input is closed".to_owned()),
+            Err(RecvTimeoutError::Disconnected) => {
+                Err(t!("standard input is closed", "标准输入已关闭").to_owned())
+            }
         }
     }
 
@@ -166,9 +183,10 @@ impl Session {
                 self.last_len = length;
                 Ok(Some(message))
             }
-            Ok(Event::Message(message, _)) => {
-                Err(format!("a message is not a JSON object: {message}"))
-            }
+            Ok(Event::Message(message, _)) => Err(tf!(
+                "a message is not a JSON object: {message}",
+                "有一条消息不是 JSON 对象：{message}"
+            )),
             Ok(Event::Broken(error)) => Err(error),
             Ok(Event::Closed) | Err(RecvTimeoutError::Disconnected) => Err(self.exit_reason()),
             Err(RecvTimeoutError::Timeout) => Ok(None),
@@ -203,9 +221,16 @@ impl Session {
         let deadline = Instant::now() + Duration::from_millis(500);
         loop {
             match self.child.try_wait() {
-                Ok(Some(status)) => return format!("the process exited with {}", describe(status)),
+                Ok(Some(status)) => {
+                    return tf!(
+                        "the process exited with {}",
+                        "进程已退出，{}",
+                        describe(status)
+                    );
+                }
                 _ if Instant::now() >= deadline => {
-                    return "the process closed standard output".to_owned();
+                    return t!("the process closed standard output", "进程关闭了标准输出")
+                        .to_owned();
                 }
                 _ => thread::sleep(Duration::from_millis(5)),
             }
@@ -223,7 +248,7 @@ impl Drop for Session {
 /// The exit code of `status`, or the signal that ended the process.
 pub fn describe(status: ExitStatus) -> String {
     match status.code() {
-        Some(code) => format!("code {code}"),
+        Some(code) => tf!("code {code}", "退出码 {code}"),
         None => status.to_string(),
     }
 }
@@ -243,7 +268,11 @@ fn read_frame(reader: &mut impl BufRead) -> Result<Option<(Value, usize)>, Strin
             return if first {
                 Ok(None)
             } else {
-                Err("standard output ended inside a header".to_owned())
+                Err(t!(
+                    "standard output ended inside a header",
+                    "标准输出在消息头中途结束"
+                )
+                .to_owned())
             };
         }
         first = false;
@@ -252,7 +281,12 @@ fn read_frame(reader: &mut impl BufRead) -> Result<Option<(Value, usize)>, Strin
         }
         let text = String::from_utf8_lossy(&line);
         let text = text.strip_suffix("\r\n").unwrap_or(&text);
-        let not_a_frame = || format!("standard output holds text that is not a frame: {text:?}");
+        let not_a_frame = || {
+            tf!(
+                "standard output holds text that is not a frame: {text:?}",
+                "标准输出中有不属于帧的文本：{text:?}"
+            )
+        };
         if !line.ends_with(b"\r\n") {
             return Err(not_a_frame());
         }
@@ -260,15 +294,26 @@ fn read_frame(reader: &mut impl BufRead) -> Result<Option<(Value, usize)>, Strin
         if name.eq_ignore_ascii_case("content-length") {
             let value = value.trim();
             if length.is_some() {
-                return Err("a frame has two Content-Length fields".to_owned());
+                return Err(t!(
+                    "a frame has two Content-Length fields",
+                    "一个帧有两个 Content-Length 字段"
+                )
+                .to_owned());
             }
             if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-                return Err(format!("Content-Length is not a number: {value:?}"));
+                return Err(tf!(
+                    "Content-Length is not a number: {value:?}",
+                    "Content-Length 不是数字：{value:?}"
+                ));
             }
-            length = Some(value.parse().map_err(|_| "Content-Length is too large")?);
+            length = Some(
+                value
+                    .parse()
+                    .map_err(|_| t!("Content-Length is too large", "Content-Length 过大"))?,
+            );
         }
     }
-    let length = length.ok_or("a frame has no Content-Length")?;
+    let length = length.ok_or(t!("a frame has no Content-Length", "帧缺少 Content-Length"))?;
     let mut body = Vec::new();
     reader
         .by_ref()
@@ -276,13 +321,20 @@ fn read_frame(reader: &mut impl BufRead) -> Result<Option<(Value, usize)>, Strin
         .read_to_end(&mut body)
         .map_err(|error| error.to_string())?;
     if body.len() < length {
-        return Err(format!(
+        return Err(tf!(
             "standard output ended inside a body of {length} bytes after {}",
+            "标准输出在 {length} 字节的消息体中途结束，只读到 {} 字节",
             body.len()
         ));
     }
-    let body = String::from_utf8(body).map_err(|_| "a frame body is not UTF-8".to_owned())?;
+    let body = String::from_utf8(body)
+        .map_err(|_| t!("a frame body is not UTF-8", "帧的消息体不是 UTF-8").to_owned())?;
     serde_json::from_str(&body)
         .map(|message| Some((message, length)))
-        .map_err(|error| format!("a frame body is not JSON: {error}"))
+        .map_err(|error| {
+            tf!(
+                "a frame body is not JSON: {error}",
+                "帧的消息体不是 JSON：{error}"
+            )
+        })
 }

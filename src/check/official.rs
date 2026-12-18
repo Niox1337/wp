@@ -3,6 +3,7 @@
 use std::process::Command;
 
 use super::{Level, Report};
+use crate::lang::tf;
 use crate::project::Project;
 
 /// Runs the script of the repository when the plugin is in the official plugins repository and
@@ -21,7 +22,10 @@ pub fn validate(project: &Project, report: &mut Report) {
             report.add(
                 Level::Note,
                 "official.validate",
-                format!("python3 could not run scripts/validate.py: {error}"),
+                tf!(
+                    "python3 could not run scripts/validate.py: {error}",
+                    "python3 无法运行 scripts/validate.py：{error}"
+                ),
             );
             return;
         }

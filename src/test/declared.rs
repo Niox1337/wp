@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::session::{Session, describe};
 use super::smoke::{EXIT_GRACE, WAIT};
 use super::{Report, formatted, patterns, snippet};
+use crate::lang::{t, tf};
 use crate::project::{Project, platform, split_command, strip_jsonc};
 
 /// How long a language server has to answer `initialize`.
@@ -113,10 +114,16 @@ pub fn missing(report: &mut Report, name: String, program: &str, required: &[&st
     if required.contains(&program) {
         report.skip(
             name,
-            format!("{program} is not installed and the manifest requires it"),
+            tf!(
+                "{program} is not installed and the manifest requires it",
+                "{program} 未安装，而清单要求它"
+            ),
         );
     } else {
-        report.add(name, Some(format!("{program} was not found")));
+        report.add(
+            name,
+            Some(tf!("{program} was not found", "找不到 {program}")),
+        );
     }
 }
 
@@ -125,7 +132,9 @@ fn snippet_problems(file: &Path) -> Result<Vec<String>, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let snippets: Value = serde_json::from_str(&strip_jsonc(&text))
         .map_err(|error| format!("{}: {error}", file.display()))?;
-    let snippets = snippets.as_object().ok_or("the file is not an object")?;
+    let snippets = snippets
+        .as_object()
+        .ok_or(t!("the file is not an object", "文件不是对象"))?;
     let mut problems = Vec::new();
     for (name, snippet) in snippets {
         let list = |key: &str| match &snippet[key] {
@@ -143,10 +152,13 @@ fn snippet_problems(file: &Path) -> Result<Vec<String>, String> {
             (Some(_), Some(body)) => {
                 if let Err(error) = snippet::parse(&body).and_then(|parts| snippet::expand(&parts))
                 {
-                    problems.push(format!("{name}: the body {error}"));
+                    problems.push(tf!("{name}: the body {error}", "{name}：body {error}"));
                 }
             }
-            _ => problems.push(format!("{name}: needs a prefix and a body")),
+            _ => problems.push(tf!(
+                "{name}: needs a prefix and a body",
+                "{name}：需要 prefix 和 body"
+            )),
         }
     }
     Ok(problems)
@@ -163,7 +175,10 @@ fn snippets(report: &mut Report, project: &Project) {
             Err(error) => Some(error),
         };
         report.add_at(
-            format!("snippets in {path} parse and expand"),
+            tf!(
+                "snippets in {path} parse and expand",
+                "{path} 中的代码片段能解析和展开"
+            ),
             failure,
             file,
         );
@@ -187,8 +202,9 @@ fn commands(report: &mut Report, project: &Project) {
         else {
             continue;
         };
-        let name = format!(
+        let name = tf!(
             "command {} finds {program} on the PATH",
+            "命令 {} 能在 PATH 中找到 {program}",
             entry["id"].as_str().unwrap_or_default()
         );
         match find_program(&program, &tests, &[]) {
@@ -217,12 +233,13 @@ fn servers(report: &mut Report, project: &Project) {
             continue;
         };
         let bins = strings(&entry["localBin"]);
-        let name = format!(
+        let name = tf!(
             "language server {program} for {} answers initialize and exits after shutdown",
+            "{} 的语言服务器 {program} 能回答 initialize，并在 shutdown 后退出",
             entry["language"].as_str().unwrap_or_default()
         );
         let Some(path) = find_program(program, &tests, &bins) else {
-            report.skip(name, format!("{program} is not installed"));
+            report.skip(name, tf!("{program} is not installed", "{program} 未安装"));
             continue;
         };
         let mut words = words.unwrap_or_default();
@@ -272,8 +289,16 @@ fn handshake(session: &mut Session) -> Result<(), String> {
     session.send(json!({ "method": "exit" }))?;
     match session.exit(EXIT_GRACE) {
         Some(status) if status.success() => Ok(()),
-        Some(status) => Err(format!("the server exited with {}", describe(status))),
-        None => Err("the server did not exit within 2 seconds after exit".to_owned()),
+        Some(status) => Err(tf!(
+            "the server exited with {}",
+            "服务器已退出，{}",
+            describe(status)
+        )),
+        None => Err(t!(
+            "the server did not exit within 2 seconds after exit",
+            "服务器在 exit 后 2 秒内没有退出"
+        )
+        .to_owned()),
     }
 }
 
@@ -283,13 +308,19 @@ fn answer(session: &mut Session, id: u64, wait: std::time::Duration) -> Result<(
     loop {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         let Some(message) = session.recv(left)? else {
-            return Err(format!("no answer within {} s", wait.as_secs()));
+            return Err(tf!(
+                "no answer within {} s",
+                "{} 秒内没有回答",
+                wait.as_secs()
+            ));
         };
         match (message.get("method"), message.get("id")) {
             (Some(_), Some(id)) => session.send(json!({ "id": id, "result": null }))?,
             (None, Some(answered)) if *answered == id => {
                 return match message.get("error") {
-                    Some(error) => Err(format!("answered with the error {error}")),
+                    Some(error) => {
+                        Err(tf!("answered with the error {error}", "回答了错误 {error}"))
+                    }
                     None => Ok(()),
                 };
             }

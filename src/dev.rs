@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::args::{self, Args, Spec};
 use crate::build::{self, shown};
+use crate::lang::{t, tf};
 use crate::project::{Kind, Project};
 use crate::{style, winc};
 
@@ -36,31 +37,52 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp dev",
-        "open a separate Winc with the plugin loaded for manual testing",
+        t!(
+            "open a separate Winc with the plugin loaded for manual testing",
+            "打开一个单独的 Winc，加载插件以便手动测试"
+        ),
         SPEC.usage,
         &[
             (
-                "What it does",
-                "Builds the plugin and opens a Winc whose settings, state and cache live in .wp/profile at the\n\
-                 repository root. It opens tests/<plugin folder>/project, or a sample project wp writes.\n\
-                 \n\
-                 Winc rereads the manifest and the locale files on save. After a change to the process, run\n\
-                 \"<name>: Restart Process\" in the command palette. \"<name>: Show Output\" shows what the process\n\
-                 writes to standard error.",
+                t!("What it does", "功能"),
+                t!(
+                    "Builds the plugin and opens a Winc whose settings, state and cache live in .wp/profile at the\n\
+                    repository root. It opens tests/<plugin folder>/project, or a sample project wp writes.\n\
+                    \n\
+                    Winc rereads the manifest and the locale files on save. After a change to the process, run\n\
+                    \"<name>: Restart Process\" in the command palette. \"<name>: Show Output\" shows what the process\n\
+                    writes to standard error.",
+                    "构建插件，并打开一个 Winc，它的设置、状态和缓存都放在仓库根目录的 .wp/profile 中。它会打开\n\
+                    tests/<插件目录>/project，没有时打开 wp 写出的示例项目。\n\
+                    \n\
+                    Winc 会在保存时重新读取清单和语言文件。修改进程后，请在命令面板中运行「<名称>：重新启动进程」。\n\
+                    「<名称>：查看输出」会显示进程写到标准错误的内容。"
+                ),
             ),
             (
-                "Flags",
-                "--approve        Grant the permissions of the plugin in that profile\n\
-                 --fresh          Start from an empty profile\n\
-                 --watch          Rebuild when a file of the plugin changes\n\
-                 --as-user        Pack the plugin and install the archive as an installed plugin that is not\n\
-                 \x20                approved, so the approval dialog shows as it does to users. Not with\n\
-                 \x20                --watch or --approve\n\
-                 --from OLDER.zip With --as-user, install that older archive as approved first, then pick the\n\
-                 \x20                new archive in the Add Plugin menu of that Winc to see the update\n\
-                 --locale TAG     The interface language of that Winc: auto, en-US, zh-CN or zh-Hant\n\
-                 --theme NAME     The theme of that Winc: light, dark or the id of a built-in theme such as\n\
-                 \x20                winc-night or sky",
+                t!("Flags", "本命令的选项"),
+                t!(
+                    "--approve        Grant the permissions of the plugin in that profile\n\
+                    --fresh          Start from an empty profile\n\
+                    --watch          Rebuild when a file of the plugin changes\n\
+                    --as-user        Pack the plugin and install the archive as an installed plugin that is not\n\
+                    \x20                approved, so the approval dialog shows as it does to users. Not with\n\
+                    \x20                --watch or --approve\n\
+                    --from OLDER.zip With --as-user, install that older archive as approved first, then pick the\n\
+                    \x20                new archive in the Add Plugin menu of that Winc to see the update\n\
+                    --locale TAG     The interface language of that Winc: auto, en-US, zh-CN or zh-Hant\n\
+                    --theme NAME     The theme of that Winc: light, dark or the id of a built-in theme such as\n\
+                    \x20                winc-night or sky",
+                    "--approve        在该配置中授予插件的权限\n\
+                    --fresh          从空配置开始\n\
+                    --watch          插件的文件变化时重新构建\n\
+                    --as-user        打包插件，并把归档当作未批准的已安装插件安装，这样批准对话框会和用户看到的\n\
+                    \x20                一样显示。不能与 --watch 或 --approve 一起使用\n\
+                    --from OLDER.zip 配合 --as-user 使用，先把这个旧归档安装为已批准，再在该 Winc 的「添加插件」菜单\n\
+                    \x20                中选择新归档，查看更新\n\
+                    --locale TAG     该 Winc 的界面语言：auto、en-US、zh-CN 或 zh-Hant\n\
+                    --theme NAME     该 Winc 的主题：light、dark，或内置主题的 id，例如 winc-night 或 sky"
+                ),
             ),
         ],
     )
@@ -236,18 +258,23 @@ fn start(args: &Args) -> Result<ExitCode, String> {
     let winc = winc::find(args.winc().as_deref())?;
     let as_user = args.flag("as-user");
     if as_user && (args.flag("watch") || args.flag("approve")) {
-        return Err("--as-user cannot be used with --watch or --approve".to_owned());
+        return Err(t!(
+            "--as-user cannot be used with --watch or --approve",
+            "--as-user 不能与 --watch 或 --approve 一起使用"
+        )
+        .to_owned());
     }
     if args.value("from").is_some() && !as_user {
-        return Err("--from needs --as-user".to_owned());
+        return Err(t!("--from needs --as-user", "--from 需要 --as-user").to_owned());
     }
     let appearance = appearance(args)?;
     let json = args.flag("json");
     if !json {
         style::section(
-            "Dev",
-            &format!(
+            t!("Dev", "开发"),
+            &tf!(
                 "{} {} in {}",
+                "{} {} 位于 {}",
                 project.name(),
                 project.version(),
                 shown(&project.folder)
@@ -284,7 +311,8 @@ fn start(args: &Args) -> Result<ExitCode, String> {
         let dev = plugins
             .entry("dev")
             .or_insert_with(|| Value::Array(Vec::new()));
-        let dev = dev.as_array_mut().ok_or("plugins.dev is not a list")?;
+        let dev =
+            (dev.as_array_mut()).ok_or(t!("plugins.dev is not a list", "plugins.dev 不是列表"))?;
         if let Some(installed) = &installed {
             dev.retain(|item| *item != folder);
             let active = entry(plugins, "active")?;
@@ -349,10 +377,20 @@ fn start(args: &Args) -> Result<ExitCode, String> {
     if json {
         command.stdout(Stdio::from(std::io::stderr()));
     }
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("cannot run {}: {error}", winc.display()))?;
-    let waiting = |error: std::io::Error| format!("cannot wait for {}: {error}", winc.display());
+    let mut child = command.spawn().map_err(|error| {
+        tf!(
+            "cannot run {}: {error}",
+            "无法运行 {}：{error}",
+            winc.display()
+        )
+    })?;
+    let waiting = |error: std::io::Error| {
+        tf!(
+            "cannot wait for {}: {error}",
+            "无法等待 {} 结束：{error}",
+            winc.display()
+        )
+    };
     let code = if args.flag("watch") {
         watch(&project, &mut child, json).map_err(waiting)?
     } else {
@@ -377,58 +415,74 @@ fn report(
     let line = |label: &str, path: &Path| {
         println!(
             "  {} {}",
-            style::dim(&format!("{label:<8}")),
+            style::dim(&style::pad(label, 8)),
             style::code(&shown(path))
         );
     };
     println!();
     line("Winc", winc);
-    line("Profile", root);
-    line("Project", open);
+    line(t!("Profile", "配置"), root);
+    line(t!("Project", "项目"), open);
     if let Some(installed) = installed {
-        line("Archive", &installed.archive);
+        line(t!("Archive", "归档"), &installed.archive);
     }
     if ignored {
         println!(
-            "\n  {} added {} to {}",
+            "\n  {} {}",
             style::ok("+"),
-            style::code(".wp/"),
-            style::code(&shown(&project.root.join(".gitignore")))
+            tf!(
+                "added {} to {}",
+                "已把 {} 添加到 {}",
+                style::code(".wp/"),
+                style::code(&shown(&project.root.join(".gitignore")))
+            )
         );
     }
     let name = project.name();
     println!(
         "\n  {}",
-        style::dim("This Winc has its own settings, your own Winc is not touched.")
+        style::dim(t!(
+            "This Winc has its own settings, your own Winc is not touched.",
+            "这个 Winc 有自己独立的设置，不会改动你自己的 Winc。"
+        ))
     );
     match installed {
         Some(installed) if installed.updating => println!(
             "  {}",
-            style::dim(
-                "The older version is installed and approved. In Settings, Plugins, choose \"Choose ZIP Archive\" in the \"Add Plugin\" menu and pick the archive to see the update."
-            )
+            style::dim(t!(
+                "The older version is installed and approved. In Settings, Plugins, choose \"Choose ZIP Archive\" in the \"Add Plugin\" menu and pick the archive to see the update.",
+                "旧版本已安装并已批准。在「设置」的「插件」页，打开「添加插件」菜单，选择「选择 ZIP 压缩包」并选取归档，即可看到更新。"
+            ))
         ),
         Some(_) => println!(
             "  {}",
-            style::dim(
-                "The plugin is installed from its archive and not approved. Turn it on in the plugin settings to see the approval dialog."
-            )
+            style::dim(t!(
+                "The plugin is installed from its archive and not approved. Turn it on in the plugin settings to see the approval dialog.",
+                "插件已从它的归档安装，尚未批准。在插件设置中启用它，即可看到批准对话框。"
+            ))
         ),
         None if !args.flag("approve") => println!(
             "  {}",
-            style::dim("Turn the plugin on in the plugin settings and approve its permissions.")
+            style::dim(t!(
+                "Turn the plugin on in the plugin settings and approve its permissions.",
+                "请在插件设置中启用插件，并批准它的权限。"
+            ))
         ),
         None => {}
     }
     println!(
         "  {}",
-        style::dim(&format!(
-            "The output of the plugin is in the command palette entry \"{name}: Show Output\"."
+        style::dim(&tf!(
+            "The output of the plugin is in the command palette entry \"{name}: Show Output\".",
+            "插件的输出在命令面板的「{name}：查看输出」中。"
         ))
     );
     println!(
         "  {}",
-        style::dim("Close the Winc window or press Ctrl-C to stop.")
+        style::dim(t!(
+            "Close the Winc window or press Ctrl-C to stop.",
+            "关闭 Winc 窗口或按 Ctrl-C 即可停止。"
+        ))
     );
     println!();
 }
@@ -438,8 +492,9 @@ fn appearance(args: &Args) -> Result<Vec<(&'static str, String)>, String> {
     let mut keys = Vec::new();
     if let Some(locale) = args.value("locale") {
         if !LOCALES.contains(&locale) {
-            return Err(format!(
+            return Err(tf!(
                 "\"{locale}\" is not a language, use {}",
+                "\"{locale}\" 不是语言，请使用 {}",
                 LOCALES.join(", ")
             ));
         }
@@ -459,9 +514,11 @@ fn appearance(args: &Args) -> Result<Vec<(&'static str, String)>, String> {
             keys.push((key, theme.to_owned()));
         } else {
             let names = [&LIGHT_THEMES, &DARK_THEMES].map(|names| names.join(", "));
-            return Err(format!(
+            return Err(tf!(
                 "\"{theme}\" is not a theme, use light, dark or one of {}, {}",
-                names[0], names[1]
+                "\"{theme}\" 不是主题，请使用 light、dark，或下列之一：{}, {}",
+                names[0],
+                names[1]
             ));
         }
     }
@@ -499,8 +556,18 @@ fn update_json(
     let mut object = match fs::read_to_string(path) {
         Ok(text) => match serde_json::from_str(&text) {
             Ok(Value::Object(object)) => object,
-            Ok(_) => return Err(error(&"not a JSON object, delete it or use --fresh")),
-            Err(parse) => return Err(error(&format!("{parse}, delete it or use --fresh"))),
+            Ok(_) => {
+                return Err(error(&t!(
+                    "not a JSON object, delete it or use --fresh",
+                    "不是 JSON 对象，请删除它或使用 --fresh"
+                )));
+            }
+            Err(parse) => {
+                return Err(error(&tf!(
+                    "{parse}, delete it or use --fresh",
+                    "{parse}，请删除它或使用 --fresh"
+                )));
+            }
         },
         Err(read) if read.kind() == ErrorKind::NotFound => Map::new(),
         Err(read) => return Err(error(&read)),
@@ -522,7 +589,7 @@ fn entry<'a>(
         .entry(key)
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
-        .ok_or_else(|| format!("{key} is not an object"))
+        .ok_or_else(|| tf!("{key} is not an object", "{key} 不是对象"))
 }
 
 /// Creates `dir`. A private one is readable by the user only.
@@ -690,11 +757,15 @@ fn watch(project: &Project, child: &mut Child, json: bool) -> std::io::Result<i3
         } else if changed {
             changed = false;
             if !json {
-                println!("  {} changed, building", style::dim("·"));
+                println!(
+                    "  {} {}",
+                    style::dim("·"),
+                    t!("changed, building", "已变化，正在构建")
+                );
             }
             match rebuild(project, json) {
                 Ok(()) => {}
-                Err(error) => eprintln!("{} {error}", style::error("error:")),
+                Err(error) => eprintln!("{} {error}", style::error(t!("error:", "错误:"))),
             }
             seen = snapshot(&project.folder);
         }
@@ -708,9 +779,13 @@ fn rebuild(project: &Project, json: bool) -> Result<(), String> {
     build::build(&project, json)?;
     if !json && project.kind() == Kind::Code {
         println!(
-            "  {} built, restart the process with \"{}: Restart Process\" in the command palette",
+            "  {} {}",
             style::ok("+"),
-            project.name()
+            tf!(
+                "built, restart the process with \"{}: Restart Process\" in the command palette",
+                "已构建，请在命令面板中运行「{}：重新启动进程」来重启进程",
+                project.name()
+            )
         );
     }
     Ok(())

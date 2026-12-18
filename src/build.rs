@@ -10,6 +10,7 @@ use std::process::{Command, ExitCode};
 use serde_json::{Value, json};
 
 use crate::args::{self, Spec};
+use crate::lang::{t, tf};
 use crate::project::{Kind, Project};
 use crate::style;
 
@@ -23,32 +24,54 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp build",
-        "build the process of a code plugin into .winc-bin",
+        t!(
+            "build the process of a code plugin into .winc-bin",
+            "把代码插件的进程构建到 .winc-bin 中"
+        ),
         SPEC.usage,
         &[
             (
-                "What it does",
-                "Runs the toolchain the plugin folder uses, found by Cargo.toml, go.mod, build.zig,\n\
-                 CMakeLists.txt or a build script in package.json, and copies the program to where main.command\n\
-                 points. A process that runs from source and a declarative plugin need no build.",
+                t!("What it does", "功能"),
+                t!(
+                    "Runs the toolchain the plugin folder uses, found by Cargo.toml, go.mod, build.zig,\n\
+                    CMakeLists.txt or a build script in package.json, and copies the program to where main.command\n\
+                    points. A process that runs from source and a declarative plugin need no build.",
+                    "运行插件目录所用的工具链（通过 Cargo.toml、go.mod、build.zig、CMakeLists.txt 或 package.json 中的\n\
+                    build 脚本识别），并把程序复制到 main.command 指向的位置。从源码运行的进程和声明式插件无需构建。"
+                ),
             ),
             (
-                "Flags",
-                "--all-targets   Build the program for every platform key (macos-arm64, macos-x64, linux-arm64,\n\
-                 \x20               linux-x64, windows-arm64, windows-x64) that the toolchains here can reach, into\n\
-                 \x20               .winc-bin/targets/<key>. Go builds through GOOS and GOARCH, Zig through\n\
-                 \x20               -Dtarget, CMake through zig cc, Rust through cargo build --target or cargo\n\
-                 \x20               zigbuild. wp installs nothing. It lists the keys it could not build with the\n\
-                 \x20               reason and the GitHub runner that can. wp release uses that folder when\n\
-                 \x20               --artifacts is not given.",
+                t!("Flags", "本命令的选项"),
+                t!(
+                    "--all-targets   Build the program for every platform key (macos-arm64, macos-x64, linux-arm64,\n\
+                    \x20               linux-x64, windows-arm64, windows-x64) that the toolchains here can reach, into\n\
+                    \x20               .winc-bin/targets/<key>. Go builds through GOOS and GOARCH, Zig through\n\
+                    \x20               -Dtarget, CMake through zig cc, Rust through cargo build --target or cargo\n\
+                    \x20               zigbuild. wp installs nothing. It lists the keys it could not build with the\n\
+                    \x20               reason and the GitHub runner that can. wp release uses that folder when\n\
+                    \x20               --artifacts is not given.",
+                    "--all-targets   为工具链能够触达的每个平台标识（macos-arm64、macos-x64、linux-arm64、linux-x64、\n\
+                    \x20               windows-arm64、windows-x64）构建程序，输出到 .winc-bin/targets/<标识>。Go 通过\n\
+                    \x20               GOOS 和 GOARCH 构建，Zig 通过 -Dtarget，CMake 通过 zig cc，Rust 通过\n\
+                    \x20               cargo build --target 或 cargo zigbuild。wp 不会安装任何东西。无法构建的标识会连同\n\
+                    \x20               原因，以及能构建它的 GitHub runner 一起列出。没有给出 --artifacts 时，wp release\n\
+                    \x20               会使用该目录。"
+                ),
             ),
             (
-                "Another build",
-                "Name it in the wp.toml at the repository root:\n\
-                 \n\
-                 \x20 [plugins.<plugin folder>]\n\
-                 \x20 build = \"make release\"\n\
-                 \x20 output = \"out/my-plugin\"",
+                t!("Another build", "其他构建方式"),
+                t!(
+                    "Name it in the wp.toml at the repository root:\n\
+                    \n\
+                    \x20 [plugins.<plugin folder>]\n\
+                    \x20 build = \"make release\"\n\
+                    \x20 output = \"out/my-plugin\"",
+                    "在仓库根目录的 wp.toml 中指定：\n\
+                    \n\
+                    \x20 [plugins.<插件目录>]\n\
+                    \x20 build = \"make release\"\n\
+                    \x20 output = \"out/my-plugin\""
+                ),
             ),
         ],
     )
@@ -77,9 +100,10 @@ pub fn run(args: &[String]) -> ExitCode {
     let json = args.flag("json");
     if !json {
         style::section(
-            "Build",
-            &format!(
+            t!("Build", "构建"),
+            &tf!(
                 "{} {} in {}",
+                "{} {} 位于 {}",
                 project.name(),
                 project.version(),
                 shown(&project.folder)
@@ -108,24 +132,32 @@ pub fn run(args: &[String]) -> ExitCode {
     println!();
     match (&built.program, built.built) {
         (Some(program), true) => println!(
-            "  {} built {}",
+            "  {} {} {}",
             style::ok("+"),
+            t!("built", "已构建"),
             style::code(&shown(program))
         ),
         (Some(program), false) => println!(
             "  {}",
-            style::dim(&format!(
+            style::dim(&tf!(
                 "Nothing to build, the process runs {} from source.",
+                "无需构建，进程直接从源码运行 {}。",
                 shown(program)
             ))
         ),
         (None, _) if project.kind() == Kind::Declarative => println!(
             "  {}",
-            style::dim("Nothing to build, a declarative plugin is only a manifest.")
+            style::dim(t!(
+                "Nothing to build, a declarative plugin is only a manifest.",
+                "无需构建，声明式插件只有一份清单。"
+            ))
         ),
         (None, _) => println!(
             "  {}",
-            style::dim("Nothing to build, main.command names no file in the plugin folder.")
+            style::dim(t!(
+                "Nothing to build, main.command names no file in the plugin folder.",
+                "无需构建，main.command 没有指向插件目录中的文件。"
+            ))
         ),
     }
     println!();
@@ -151,8 +183,9 @@ pub fn build(project: &Project, quiet: bool) -> Result<Built, String> {
             .map(PathBuf::from)
             .find(|word| word.starts_with(&project.folder));
         if let Some(script) = script.as_ref().filter(|script| !script.is_file()) {
-            return Err(format!(
+            return Err(tf!(
                 "{} does not exist, main.command runs it",
+                "{} 不存在，而 main.command 会运行它",
                 script.display()
             ));
         }
@@ -171,12 +204,17 @@ pub fn build(project: &Project, quiet: bool) -> Result<Built, String> {
             .is_some_and(|(source, target)| source == target);
         if !same {
             if !source.is_file() {
-                return Err(format!("the build did not produce {}", source.display()));
+                return Err(tf!(
+                    "the build did not produce {}",
+                    "构建没有生成 {}",
+                    source.display()
+                ));
             }
             let _ = fs::remove_file(&target);
             fs::copy(&source, &target).map_err(|error| {
-                format!(
+                tf!(
                     "cannot copy {} to {}: {error}",
+                    "无法把 {} 复制到 {}：{error}",
                     source.display(),
                     target.display()
                 )
@@ -184,7 +222,11 @@ pub fn build(project: &Project, quiet: bool) -> Result<Built, String> {
         }
     }
     if !target.is_file() {
-        return Err(format!("the build did not produce {}", target.display()));
+        return Err(tf!(
+            "the build did not produce {}",
+            "构建没有生成 {}",
+            target.display()
+        ));
     }
     make_executable(&target)?;
     Ok(Built {
@@ -235,9 +277,11 @@ fn compile(project: &Project, target: &Path, quiet: bool) -> Result<Option<PathB
         )?;
         Ok(None)
     } else {
-        Err(format!(
+        Err(tf!(
             "no way to build {}: add a [plugins.{}] entry to wp.toml, or a Cargo.toml, go.mod, \
              build.zig, CMakeLists.txt or a package.json with a build script",
+            "不知道如何构建 {}：请在 wp.toml 中添加 [plugins.{}] 条目，或者添加 Cargo.toml、go.mod、\
+             build.zig、CMakeLists.txt，或带有 build 脚本的 package.json",
             shown(folder),
             folder.file_name().unwrap_or_default().to_string_lossy()
         ))
@@ -264,8 +308,13 @@ fn configured(project: &Project) -> Result<Option<(String, Option<String>)>, Str
         return Ok(None);
     };
     let text = |key: &str| entry.get(key).and_then(toml::Value::as_str);
-    let build =
-        text("build").ok_or_else(|| format!("{}: [plugins.{name}] needs build", path.display()))?;
+    let build = text("build").ok_or_else(|| {
+        tf!(
+            "{}: [plugins.{name}] needs build",
+            "{}：[plugins.{name}] 需要 build",
+            path.display()
+        )
+    })?;
     Ok(Some((build.to_owned(), text("output").map(str::to_owned))))
 }
 
@@ -305,22 +354,40 @@ fn execute(mut command: Command, label: &str, folder: &Path, quiet: bool) -> Res
         let program = command.get_program().to_string_lossy().into_owned();
         if error.kind() == ErrorKind::NotFound {
             let install = match program.trim_end_matches(".cmd") {
-                "cargo" => "Rust from https://rustup.rs",
-                "go" => "Go from https://go.dev/dl",
-                "zig" => "Zig from https://ziglang.org/download",
-                "cmake" => "CMake from https://cmake.org/download",
-                "npm" => "Node.js from https://nodejs.org",
+                "cargo" => t!("Rust from https://rustup.rs", "Rust（https://rustup.rs）"),
+                "go" => t!("Go from https://go.dev/dl", "Go（https://go.dev/dl）"),
+                "zig" => t!(
+                    "Zig from https://ziglang.org/download",
+                    "Zig（https://ziglang.org/download）"
+                ),
+                "cmake" => t!(
+                    "CMake from https://cmake.org/download",
+                    "CMake（https://cmake.org/download）"
+                ),
+                "npm" => t!(
+                    "Node.js from https://nodejs.org",
+                    "Node.js（https://nodejs.org）"
+                ),
                 other => other,
             };
-            format!("{program} was not found, install {install} and run wp build again")
+            tf!(
+                "{program} was not found, install {install} and run wp build again",
+                "找不到 {program}，请安装 {install}，然后再次运行 wp build"
+            )
         } else {
-            format!("cannot run {program}: {error}")
+            tf!(
+                "cannot run {program}: {error}",
+                "无法运行 {program}：{error}"
+            )
         }
     })?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("{label} failed with {status}"))
+        Err(tf!(
+            "{label} failed with {status}",
+            "{label} 失败，{status}"
+        ))
     }
 }
 

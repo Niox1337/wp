@@ -9,6 +9,7 @@ use crate::init::choices::{
     text_problem,
 };
 use crate::init::{language, shortcut, words};
+use crate::lang::{t, tf};
 use crate::plugin::{default_name, pretty, snippet_example, snippet_path};
 
 use super::{Ctx, fail, field, key_name, slug, slug_or};
@@ -31,32 +32,44 @@ const MENU_PLACES: [&str; 12] = [
     "repository",
 ];
 
-const APPEARANCES: Options = &[("dark", "A dark theme"), ("light", "A light theme")];
+const APPEARANCES: Options = &[
+    ("dark", "A dark theme", "深色主题"),
+    ("light", "A light theme", "浅色主题"),
+];
 
 const SETTING_TYPES: Options = &[
-    ("string", "Text"),
-    ("boolean", "A switch"),
-    ("number", "A number"),
-    ("choice", "One of some options"),
-    ("flags", "Any of some options"),
-    ("file", "A file path"),
-    ("folder", "A folder path"),
+    ("string", "Text", "文本"),
+    ("boolean", "A switch", "开关"),
+    ("number", "A number", "数字"),
+    ("choice", "One of some options", "选项中的一个"),
+    ("flags", "Any of some options", "选项中的任意几个"),
+    ("file", "A file path", "文件路径"),
+    ("folder", "A folder path", "目录路径"),
     (
         "secret",
         "Text that is masked and never saved in the config",
+        "被遮蔽且不会保存到配置中的文本",
     ),
 ];
 
 const INPUT_TYPES: Options = &[
-    ("text", "Text"),
-    ("boolean", "A checkbox"),
-    ("number", "A number"),
-    ("choice", "One of some options"),
-    ("flags", "Any of some options"),
-    ("file", "A path of an existing file"),
-    ("folder", "A path of an existing folder"),
-    ("saveFile", "A path of a file to write"),
-    ("secret", "Text that is masked and never remembered"),
+    ("text", "Text", "文本"),
+    ("boolean", "A checkbox", "复选框"),
+    ("number", "A number", "数字"),
+    ("choice", "One of some options", "选项中的一个"),
+    ("flags", "Any of some options", "选项中的任意几个"),
+    ("file", "A path of an existing file", "已有文件的路径"),
+    ("folder", "A path of an existing folder", "已有目录的路径"),
+    (
+        "saveFile",
+        "A path of a file to write",
+        "要写入的文件的路径",
+    ),
+    (
+        "secret",
+        "Text that is masked and never remembered",
+        "被遮蔽且不会被记住的文本",
+    ),
 ];
 
 /// The parts of a problem pattern that a capture group can hold.
@@ -117,7 +130,11 @@ fn https_url(text: &str) -> Result<(), String> {
     {
         Ok(())
     } else {
-        Err("Use an address that starts with https:// or leave it empty.".to_owned())
+        Err(t!(
+            "Use an address that starts with https:// or leave it empty.",
+            "请使用以 https:// 开头的地址，或留空。"
+        )
+        .to_owned())
     }
 }
 
@@ -125,7 +142,11 @@ fn regular_expression(text: &str) -> Result<(), String> {
     if text.len() <= 1024 && Regex::new(text).is_ok() {
         Ok(())
     } else {
-        Err("Use a valid regular expression of at most 1024 bytes.".to_owned())
+        Err(t!(
+            "Use a valid regular expression of at most 1024 bytes.",
+            "请使用有效的正则表达式，最多 1024 字节。"
+        )
+        .to_owned())
     }
 }
 
@@ -133,8 +154,11 @@ pub fn command(ctx: &mut Ctx) -> Answer<()> {
     let program = ctx.asker.text(
         &Question {
             placeholder: "git",
-            help: "a program on the PATH. The manifest asks permission to start it.",
-            ..Question::new("program", "Program")
+            help: t!(
+                "a program on the PATH. The manifest asks permission to start it.",
+                "PATH 中的程序。清单会申请启动它的权限。"
+            ),
+            ..Question::new("program", t!("Program", "程序"))
         },
         program_name,
     )?;
@@ -142,8 +166,11 @@ pub fn command(ctx: &mut Ctx) -> Answer<()> {
         &Question {
             default: Some(""),
             placeholder: "status --short",
-            help: "separated by spaces. Leave empty for none.",
-            ..Question::new("args", "Arguments")
+            help: t!(
+                "separated by spaces. Leave empty for none.",
+                "用空格分隔。留空表示没有。"
+            ),
+            ..Question::new("args", t!("Arguments", "参数"))
         },
         anything,
     )?;
@@ -151,16 +178,22 @@ pub fn command(ctx: &mut Ctx) -> Answer<()> {
     let title = ctx.asker.text(
         &Question {
             default: Some(&fallback),
-            help: "shown in the command palette",
-            ..Question::new("title", "Command title")
+            help: t!("shown in the command palette", "显示在命令面板中"),
+            ..Question::new("title", t!("Command title", "命令标题"))
         },
         text_problem,
     )?;
-    let terminal = ctx
-        .asker
-        .choose("in", "Where does it run?", PLACES, Some(0))?
-        == 0;
-    let id = ctx.id_in(&slug(&program), "/contributes/commands", "command")?;
+    let terminal = ctx.asker.choose(
+        "in",
+        t!("Where does it run?", "在哪里运行？"),
+        PLACES,
+        Some(0),
+    )? == 0;
+    let id = ctx.id_in(
+        &slug(&program),
+        "/contributes/commands",
+        t!("command", "命令"),
+    )?;
     let mut entry = Map::new();
     entry.insert("id".into(), json!(id));
     entry.insert("title".into(), ctx.text(&format!("command.{id}"), &title));
@@ -179,21 +212,30 @@ pub fn command(ctx: &mut Ctx) -> Answer<()> {
 
 pub fn button(ctx: &mut Ctx) -> Answer<()> {
     let target = ctx.target()?;
-    let place = ctx
-        .asker
-        .choose("where", "Where does the button go?", &BUTTONS[..3], Some(0))?;
+    let place = ctx.asker.choose(
+        "where",
+        t!("Where does the button go?", "按钮放在哪里？"),
+        &BUTTONS[..3],
+        Some(0),
+    )?;
     let place = BAR_PLACES[place];
     let twin = (ctx.items("/contributes/buttons").iter())
         .any(|item| field(item, "command") == Some(&target) && field(item, "where") == Some(place));
     if twin {
-        return fail(format!("A {place} button for {target} exists already."));
+        return fail(tf!(
+            "A {place} button for {target} exists already.",
+            "{target} 已有 {place} 按钮。"
+        ));
     }
     let fallback = ctx.title_of(&target);
     let title = ctx.asker.text(
         &Question {
             default: Some(&fallback),
-            help: "the hover hint, and the text on the button",
-            ..Question::new("title", "Button title")
+            help: t!(
+                "the hover hint, and the text on the button",
+                "悬停提示，也是按钮上的文字"
+            ),
+            ..Question::new("title", t!("Button title", "按钮标题"))
         },
         text_problem,
     )?;
@@ -209,9 +251,13 @@ pub fn menu(ctx: &mut Ctx) -> Answer<()> {
     let places = ctx.asker.list(
         &Question {
             default: Some("editor"),
-            help: "any of file, folder, tab, editor, selection, project, commit, change, branch, \
-                   tag, stash, repository, separated by commas",
-            ..Question::new("where", "Which menus?")
+            help: t!(
+                "any of file, folder, tab, editor, selection, project, commit, change, branch, \
+                 tag, stash, repository, separated by commas",
+                "file、folder、tab、editor、selection、project、commit、change、branch、\
+                 tag、stash、repository 中的任意几个，用逗号分隔"
+            ),
+            ..Question::new("where", t!("Which menus?", "哪些菜单？"))
         },
         menu_place,
     )?;
@@ -224,15 +270,19 @@ pub fn menu(ctx: &mut Ctx) -> Answer<()> {
             })
     });
     if twin {
-        return fail(format!(
-            "A menu item for {target} exists already in one of these menus."
+        return fail(tf!(
+            "A menu item for {target} exists already in one of these menus.",
+            "{target} 在这些菜单之一中已有菜单项。"
         ));
     }
     let title = ctx.asker.text(
         &Question {
             default: Some(""),
-            help: "leave empty to show the title of what it runs",
-            ..Question::new("title", "Menu text")
+            help: t!(
+                "leave empty to show the title of what it runs",
+                "留空则显示所运行目标的标题"
+            ),
+            ..Question::new("title", t!("Menu text", "菜单文字"))
         },
         no_control_characters,
     )?;
@@ -249,13 +299,19 @@ pub fn menu(ctx: &mut Ctx) -> Answer<()> {
 
 pub fn keybinding(ctx: &mut Ctx) -> Answer<()> {
     let target = ctx.target()?;
-    let Some(key) = shortcut(ctx.asker, "Keyboard shortcut", "")? else {
-        return fail("--key is needed: a keybinding without a key does nothing.");
+    let Some(key) = shortcut(ctx.asker, t!("Keyboard shortcut", "快捷键"), "")? else {
+        return fail(t!(
+            "--key is needed: a keybinding without a key does nothing.",
+            "需要 --key：没有按键的快捷键什么也不做。"
+        ));
     };
     let twin = (ctx.items("/contributes/keybindings").iter())
         .any(|item| field(item, "command") == Some(&target) && field(item, "key") == Some(&key));
     if twin {
-        return fail(format!("{key} is bound to {target} already."));
+        return fail(tf!(
+            "{key} is bound to {target} already.",
+            "{key} 已绑定到 {target}。"
+        ));
     }
     ctx.push(
         &["contributes", "keybindings"],
@@ -265,9 +321,17 @@ pub fn keybinding(ctx: &mut Ctx) -> Answer<()> {
 }
 
 pub fn snippets(ctx: &mut Ctx) -> Answer<()> {
-    let language = language(ctx.asker, "language", "Snippet language", true)?;
+    let language = language(
+        ctx.asker,
+        "language",
+        t!("Snippet language", "代码片段的语言"),
+        true,
+    )?;
     if ctx.has("/contributes/snippets", "language", &language) {
-        return fail(format!("There is a snippet file for {language} already."));
+        return fail(tf!(
+            "There is a snippet file for {language} already.",
+            "{language} 已有代码片段文件。"
+        ));
     }
     let path = snippet_path(&language);
     let example = snippet_example(&ctx.name());
@@ -281,10 +345,18 @@ pub fn snippets(ctx: &mut Ctx) -> Answer<()> {
 
 /// A formatter, a fixer or a language server, which differ in the member and the command shape.
 fn tool(ctx: &mut Ctx, section: &'static str, placeholder: &str, server: bool) -> Answer<()> {
-    let language = language(ctx.asker, "language", "Language", false)?;
-    let words = words(ctx.asker, "command", "Command line", placeholder)?;
+    let language = language(ctx.asker, "language", t!("Language", "语言"), false)?;
+    let words = words(
+        ctx.asker,
+        "command",
+        t!("Command line", "命令行"),
+        placeholder,
+    )?;
     if ctx.has(&format!("/contributes/{section}"), "language", &language) {
-        return fail(format!("{section} has an entry for {language} already."));
+        return fail(tf!(
+            "{section} has an entry for {language} already.",
+            "{section} 中已有 {language} 的条目。"
+        ));
     }
     let mut entry = Map::new();
     entry.insert("language".into(), json!(language));
@@ -324,18 +396,26 @@ pub fn server(ctx: &mut Ctx) -> Answer<()> {
 }
 
 pub fn filetype(ctx: &mut Ctx) -> Answer<()> {
-    let language = language(ctx.asker, "language", "Existing language", false)?;
+    let language = language(
+        ctx.asker,
+        "language",
+        t!("Existing language", "已有语言"),
+        false,
+    )?;
     let extensions = ctx.asker.list(
         &Question {
             placeholder: "conf, cfg",
-            ..Question::new("extensions", "Extensions")
+            ..Question::new("extensions", t!("Extensions", "扩展名"))
         },
         extension,
     )?;
     let twin = (ctx.items("/contributes/languages").iter())
         .any(|item| field(item, "language") == Some(&language));
     if twin {
-        return fail(format!("There are file types for {language} already."));
+        return fail(tf!(
+            "There are file types for {language} already.",
+            "{language} 已有文件类型。"
+        ));
     }
     ctx.push(
         &["contributes", "languages"],
@@ -349,27 +429,36 @@ fn define(ctx: &mut Ctx, grammar: bool) -> Answer<()> {
     let id = ctx.asker.text(
         &Question {
             placeholder: "mylang",
-            help: "lowercase letters, digits, . - and _",
-            ..Question::new("id", "Language id")
+            help: t!(
+                "lowercase letters, digits, . - and _",
+                "小写字母、数字、. - 和 _"
+            ),
+            ..Question::new("id", t!("Language id", "语言 ID"))
         },
         language_id,
     )?;
     if ctx.has("/contributes/languages", "id", &id) {
-        return fail(format!("The language \"{id}\" is defined already."));
+        return fail(tf!(
+            "The language \"{id}\" is defined already.",
+            "语言 \"{id}\" 已定义。"
+        ));
     }
     let fallback = default_name(&id);
     let name = ctx.asker.text(
         &Question {
             default: Some(&fallback),
-            help: "shown in the status bar and the language picker",
-            ..Question::new("name", "Language name")
+            help: t!(
+                "shown in the status bar and the language picker",
+                "显示在状态栏和语言选择器中"
+            ),
+            ..Question::new("name", t!("Language name", "语言名称"))
         },
         display_name,
     )?;
     let extensions = ctx.asker.list(
         &Question {
             placeholder: "my",
-            ..Question::new("extensions", "Extensions")
+            ..Question::new("extensions", t!("Extensions", "扩展名"))
         },
         extension,
     )?;
@@ -399,21 +488,26 @@ pub fn theme(ctx: &mut Ctx) -> Answer<()> {
     let name = ctx.asker.text(
         &Question {
             default: Some(&fallback),
-            ..Question::new("name", "Theme name")
+            ..Question::new("name", t!("Theme name", "主题名称"))
         },
         display_name,
     )?;
-    let dark = ctx
-        .asker
-        .choose("appearance", "Light or dark?", APPEARANCES, Some(0))?
-        == 0;
+    let dark = ctx.asker.choose(
+        "appearance",
+        t!("Light or dark?", "浅色还是深色？"),
+        APPEARANCES,
+        Some(0),
+    )? == 0;
     let path = format!("themes/{}.json", slug_or(&name, "theme"));
     if ctx
         .items("/contributes/themes")
         .iter()
         .any(|item| item.as_str() == Some(&path))
     {
-        return fail(format!("{path} is a theme of this plugin already."));
+        return fail(tf!(
+            "{path} is a theme of this plugin already.",
+            "{path} 已是这个插件的主题。"
+        ));
     }
     let (base, accent) = if dark {
         ("winc-night", "#7AA2F7")
@@ -430,8 +524,11 @@ pub fn icons(ctx: &mut Ctx) -> Answer<()> {
     let extensions = ctx.asker.list(
         &Question {
             placeholder: "spec, test",
-            help: "the extensions that get the icon, without the dot",
-            ..Question::new("extensions", "Extensions")
+            help: t!(
+                "the extensions that get the icon, without the dot",
+                "使用该图标的扩展名，不带点"
+            ),
+            ..Question::new("extensions", t!("Extensions", "扩展名"))
         },
         extension,
     )?;
@@ -441,7 +538,10 @@ pub fn icons(ctx: &mut Ctx) -> Answer<()> {
         .filter_map(Value::as_str)
         .find(|known| extensions.iter().any(|new| new.eq_ignore_ascii_case(known)));
     if let Some(known) = taken {
-        return fail(format!("The extension {known} has an icon already."));
+        return fail(tf!(
+            "The extension {known} has an icon already.",
+            "扩展名 {known} 已有图标。"
+        ));
     }
     let path = format!("icons/{}.svg", slug_or(&extensions[0], "icon"));
     ctx.file(&path, ICON.to_owned())?;
@@ -459,11 +559,19 @@ fn variable(ctx: &mut Ctx, input: bool) -> Answer<()> {
     } else {
         ("settings", "setting", SETTING_TYPES)
     };
+    let message = if input {
+        t!("Key of the input", "输入的键")
+    } else {
+        t!("Key of the setting", "设置的键")
+    };
     let key = ctx.asker.text(
         &Question {
             placeholder: "optimize",
-            help: "starts with a letter, then letters, digits, . - and _",
-            ..Question::new("id", &format!("Key of the {what}"))
+            help: t!(
+                "starts with a letter, then letters, digits, . - and _",
+                "以字母开头，后面是字母、数字、. - 和 _"
+            ),
+            ..Question::new("id", message)
         },
         key_name,
     )?;
@@ -471,25 +579,29 @@ fn variable(ctx: &mut Ctx, input: bool) -> Answer<()> {
         .iter()
         .any(|section| ctx.has(&format!("/contributes/{section}"), "key", &key));
     if used {
-        return fail(format!(
-            "The key \"{key}\" is a setting or an input already."
+        return fail(tf!(
+            "The key \"{key}\" is a setting or an input already.",
+            "键 \"{key}\" 已是一个设置或输入。"
         ));
     }
     let fallback = default_name(&key);
     let title = ctx.asker.text(
         &Question {
             default: Some(&fallback),
-            help: "shown to the user",
-            ..Question::new("title", "Title")
+            help: t!("shown to the user", "显示给用户"),
+            ..Question::new("title", t!("Title", "标题"))
         },
         text_problem,
     )?;
-    let kind = types[ctx.asker.choose("type", "Which type?", types, Some(0))?].0;
+    let kind = types[ctx
+        .asker
+        .choose("type", t!("Which type?", "哪种类型？"), types, Some(0))?]
+    .0;
     let options = if matches!(kind, "choice" | "flags") {
         ctx.asker.list(
             &Question {
                 placeholder: "fast, small",
-                ..Question::new("options", "Options")
+                ..Question::new("options", t!("Options", "选项"))
             },
             option_item,
         )?
@@ -503,11 +615,14 @@ fn variable(ctx: &mut Ctx, input: bool) -> Answer<()> {
             &Question {
                 default: Some(""),
                 help: if input {
-                    "leave empty for none"
+                    t!("leave empty for none", "留空表示没有")
                 } else {
-                    "leave empty for the usual start value of the type"
+                    t!(
+                        "leave empty for the usual start value of the type",
+                        "留空则使用该类型的常规初始值"
+                    )
                 },
-                ..Question::new("default", "Default value")
+                ..Question::new("default", t!("Default value", "默认值"))
             },
             anything,
         )?;
@@ -530,7 +645,6 @@ fn variable(ctx: &mut Ctx, input: bool) -> Answer<()> {
 /// The `default` member for `text`, or for an empty `text` the usual start value of a setting.
 /// An input has no default then.
 fn default_value(kind: &str, text: &str, options: &[String], input: bool) -> Answer<Option<Value>> {
-    let bad = |expected: &str| fail(format!("--default: \"{text}\" is not {expected}."));
     if text.is_empty() {
         let start = match kind {
             "boolean" => json!(false),
@@ -545,15 +659,29 @@ fn default_value(kind: &str, text: &str, options: &[String], input: bool) -> Ans
         "boolean" => match text {
             "true" => json!(true),
             "false" => json!(false),
-            _ => return bad("true or false"),
+            _ => {
+                return fail(tf!(
+                    "--default: \"{text}\" is not true or false.",
+                    "--default: \"{text}\" 不是 true 或 false。"
+                ));
+            }
         },
         "number" => match text.parse::<f64>() {
             Ok(number) if number.fract() == 0.0 && number.abs() < 1e15 => json!(number as i64),
             Ok(number) if number.is_finite() => json!(number),
-            _ => return bad("a number"),
+            _ => {
+                return fail(tf!(
+                    "--default: \"{text}\" is not a number.",
+                    "--default: \"{text}\" 不是数字。"
+                ));
+            }
         },
         "choice" if !options.iter().any(|option| option == text) => {
-            return bad(&format!("one of {}", options.join(", ")));
+            return fail(tf!(
+                "--default: \"{text}\" is not one of {}.",
+                "--default: \"{text}\" 不是以下选项之一：{}。",
+                options.join(", ")
+            ));
         }
         "flags" => {
             let picked: Vec<&str> = text.split(',').map(str::trim).collect();
@@ -561,8 +689,9 @@ fn default_value(kind: &str, text: &str, options: &[String], input: bool) -> Ans
                 .iter()
                 .find(|pick| !options.iter().any(|o| o == *pick))
             {
-                return bad(&format!(
-                    "an option, \"{unknown}\" is not one of {}",
+                return fail(tf!(
+                    "--default: \"{text}\" is not an option, \"{unknown}\" is not one of {}.",
+                    "--default: \"{text}\" 不是有效的选项，\"{unknown}\" 不在以下选项中：{}。",
                     options.join(", ")
                 ));
             }
@@ -587,26 +716,36 @@ pub fn dialog(ctx: &mut Ctx) -> Answer<()> {
         .filter_map(|item| field(item, "key").map(str::to_owned))
         .collect();
     if keys.is_empty() {
-        return fail(
+        return fail(t!(
             "A dialog shows settings and inputs. Add one first with wp add setting or wp add input.",
-        );
+            "对话框显示设置和输入。请先用 wp add setting 或 wp add input 添加一个。"
+        ));
     }
-    let title = ctx
-        .asker
-        .text(&Question::new("title", "Dialog title"), text_problem)?;
-    let id = ctx.id_in(&slug(&title), "/contributes/dialogs", "dialog")?;
+    let title = ctx.asker.text(
+        &Question::new("title", t!("Dialog title", "对话框标题")),
+        text_problem,
+    )?;
+    let id = ctx.id_in(
+        &slug(&title),
+        "/contributes/dialogs",
+        t!("dialog", "对话框"),
+    )?;
     let all = keys.join(", ");
     let fields = ctx.asker.list(
         &Question {
             default: Some(&all),
-            help: "keys of settings and inputs, separated by commas",
-            ..Question::new("fields", "Rows")
+            help: t!(
+                "keys of settings and inputs, separated by commas",
+                "设置和输入的键，用逗号分隔"
+            ),
+            ..Question::new("fields", t!("Rows", "行"))
         },
         setting_item,
     )?;
     if let Some(unknown) = fields.iter().find(|row| !keys.contains(row)) {
-        return fail(format!(
-            "\"{unknown}\" is not a setting or an input of this plugin."
+        return fail(tf!(
+            "\"{unknown}\" is not a setting or an input of this plugin.",
+            "\"{unknown}\" 不是这个插件的设置或输入。"
         ));
     }
     let entry =
@@ -619,45 +758,66 @@ pub fn problem_pattern(ctx: &mut Ctx) -> Answer<()> {
     let name = ctx.asker.text(
         &Question {
             placeholder: "gcc",
-            help: "the name commands write in problemPattern",
-            ..Question::new("name", "Pattern name")
+            help: t!(
+                "the name commands write in problemPattern",
+                "命令在 problemPattern 中写的名称"
+            ),
+            ..Question::new("name", t!("Pattern name", "模式名称"))
         },
         key_name,
     )?;
     if (ctx.manifest().get("problemPatterns")).is_some_and(|known| known.get(&name).is_some()) {
-        return fail(format!("The pattern \"{name}\" exists already."));
+        return fail(tf!(
+            "The pattern \"{name}\" exists already.",
+            "模式 \"{name}\" 已存在。"
+        ));
     }
     let regexp = ctx.asker.text(
         &Question {
             default: Some(r"^(.+?):(\d+):(\d+): (.*)$"),
-            help: "matched against each output line, with a capture group for each part",
-            ..Question::new("regexp", "Regular expression")
+            help: t!(
+                "matched against each output line, with a capture group for each part",
+                "对每行输出进行匹配，每个部分对应一个捕获组"
+            ),
+            ..Question::new("regexp", t!("Regular expression", "正则表达式"))
         },
         regular_expression,
     )?;
     let groups = ctx.asker.list(
         &Question {
             default: Some("file, line, column, message"),
-            help: "what each capture group holds, in order: file, line, column, endLine, \
-                   endColumn, severity, code, message",
-            ..Question::new("groups", "Capture groups")
+            help: t!(
+                "what each capture group holds, in order: file, line, column, endLine, \
+                 endColumn, severity, code, message",
+                "每个捕获组所含的内容，按顺序：file、line、column、endLine、\
+                 endColumn、severity、code、message"
+            ),
+            ..Question::new("groups", t!("Capture groups", "捕获组"))
         },
         group_item,
     )?;
     let count = Regex::new(&regexp).map_or(0, |regex| regex.captures_len() - 1);
     if count != groups.len() || count > 9 {
-        return fail(format!(
+        return fail(tf!(
             "The expression has {count} capture groups and --groups names {}. They must match, and 9 is the most.",
+            "表达式有 {count} 个捕获组，而 --groups 指定了 {} 个。两者必须一致，且最多 9 个。",
             groups.len()
         ));
     }
     for required in ["file", "line", "message"] {
         if !groups.iter().any(|group| group == required) {
-            return fail(format!("--groups needs {required}."));
+            return fail(tf!(
+                "--groups needs {required}.",
+                "--groups 需要 {required}。"
+            ));
         }
     }
     if let Some(index) = (0..groups.len()).find(|i| groups[..*i].contains(&groups[*i])) {
-        return fail(format!("--groups names {} twice.", groups[index]));
+        return fail(tf!(
+            "--groups names {} twice.",
+            "--groups 中 {} 出现了两次。",
+            groups[index]
+        ));
     }
     let mut entry = Map::new();
     entry.insert("regexp".into(), json!(regexp));
@@ -672,24 +832,33 @@ pub fn requires(ctx: &mut Ctx) -> Answer<()> {
     let program = ctx.asker.text(
         &Question {
             placeholder: "cargo",
-            help: "a program name without a path",
-            ..Question::new("program", "Program")
+            help: t!("a program name without a path", "不带路径的程序名"),
+            ..Question::new("program", t!("Program", "程序"))
         },
         program_name,
     )?;
     let url = ctx.asker.text(
         &Question {
             default: Some(""),
-            help: "a page that explains how to install it. Optional.",
-            ..Question::new("url", "Install page")
+            help: t!(
+                "a page that explains how to install it. Optional.",
+                "说明如何安装它的页面。可不填。"
+            ),
+            ..Question::new("url", t!("Install page", "安装页面"))
         },
         https_url,
     )?;
     if ctx.has("/requires", "program", &program) {
-        return fail(format!("{program} is required already."));
+        return fail(tf!(
+            "{program} is required already.",
+            "已声明需要 {program}。"
+        ));
     }
     if ctx.items("/requires").len() >= 16 {
-        return fail("A plugin can require at most 16 programs.");
+        return fail(t!(
+            "A plugin can require at most 16 programs.",
+            "一个插件最多可以要求 16 个程序。"
+        ));
     }
     let mut entry = Map::new();
     entry.insert("program".into(), json!(program));

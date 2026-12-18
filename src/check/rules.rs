@@ -11,6 +11,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::{Ctx, Level, Report, is_source, line_of};
+use crate::lang::{t, tf};
 use crate::project::{Kind, strip_jsonc};
 
 const KIB: u64 = 1024;
@@ -70,7 +71,10 @@ pub fn registry(ctx: &Ctx, report: &mut Report) {
         let finding = report.add(
             Level::Error,
             "registry.manifest-version",
-            "manifestVersion must be the integer 1, the registry rejects any other value",
+            t!(
+                "manifestVersion must be the integer 1, the registry rejects any other value",
+                "manifestVersion 必须是整数 1，Winc Registry 会拒绝其他值"
+            ),
         );
         at(finding, "manifestVersion");
         finding.docs(PUBLISH);
@@ -80,15 +84,27 @@ pub fn registry(ctx: &Ctx, report: &mut Report) {
     let problem = match (kind, main) {
         (Some("declarative"), None) => None,
         (Some("code"), Some(Value::Object(_))) => None,
-        (Some("declarative"), Some(_)) => Some("a declarative plugin cannot declare main"),
-        (Some("code"), _) => Some("a code plugin needs main as an object"),
-        _ => Some("type must be \"declarative\" or \"code\""),
+        (Some("declarative"), Some(_)) => Some(t!(
+            "a declarative plugin cannot declare main",
+            "声明式插件不能声明 main"
+        )),
+        (Some("code"), _) => Some(t!(
+            "a code plugin needs main as an object",
+            "代码插件的 main 必须是对象"
+        )),
+        _ => Some(t!(
+            "type must be \"declarative\" or \"code\"",
+            "type 必须是 \"declarative\" 或 \"code\""
+        )),
     };
     if let Some(problem) = problem {
         let finding = report.add(
             Level::Error,
             "registry.type",
-            format!("type and main do not agree, {problem}"),
+            tf!(
+                "type and main do not agree, {problem}",
+                "type 和 main 不一致，{problem}"
+            ),
         );
         at(finding, "type");
         finding.docs(PUBLISH);
@@ -101,7 +117,10 @@ pub fn registry(ctx: &Ctx, report: &mut Report) {
         let finding = report.add(
             Level::Error,
             "registry.license",
-            "license must be a non-empty license declaration of at most 512 characters, such as an SPDX expression",
+            t!(
+                "license must be a non-empty license declaration of at most 512 characters, such as an SPDX expression",
+                "license 必须是非空的许可证声明，最多 512 个字符，例如 SPDX 表达式"
+            ),
         );
         at(finding, "license");
         finding.docs(PUBLISH);
@@ -111,7 +130,10 @@ pub fn registry(ctx: &Ctx, report: &mut Report) {
         let finding = report.add(
             Level::Error,
             "registry.id",
-            "id needs two or more dot-separated parts of lowercase letters, digits, - and _",
+            t!(
+                "id needs two or more dot-separated parts of lowercase letters, digits, - and _",
+                "id 需要由两段或更多用点分隔的部分组成，每部分只含小写字母、数字、- 和 _"
+            ),
         );
         at(finding, "id");
         finding.docs(PUBLISH);
@@ -120,7 +142,10 @@ pub fn registry(ctx: &Ctx, report: &mut Report) {
         let finding = report.add(
             Level::Note,
             "registry.official-namespace",
-            "The winc.* ids belong to the official plugin repository, the registry rejects them from any other repository",
+            t!(
+                "The winc.* ids belong to the official plugin repository, the registry rejects them from any other repository",
+                "以 winc. 开头的 id 属于官方插件仓库，Winc Registry 会拒绝其他仓库使用它们"
+            ),
         );
         at(finding, "id");
         finding.docs(PUBLISH);
@@ -129,7 +154,10 @@ pub fn registry(ctx: &Ctx, report: &mut Report) {
         let finding = report.add(
             Level::Error,
             "registry.version",
-            "version must be a semantic version such as 1.0.0",
+            t!(
+                "version must be a semantic version such as 1.0.0",
+                "version 必须是语义化版本，例如 1.0.0"
+            ),
         );
         at(finding, "version");
         finding.docs(PUBLISH);
@@ -139,7 +167,10 @@ pub fn registry(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Error,
                 "registry.json",
-                "The file has comments or trailing commas, the registry reads it as strict JSON",
+                t!(
+                    "The file has comments or trailing commas, the registry reads it as strict JSON",
+                    "文件含有注释或多余的尾逗号，而 Winc Registry 按严格的 JSON 读取"
+                ),
             )
             .at("plugin.json", None)
             .docs(PUBLISH);
@@ -159,8 +190,9 @@ pub fn registry(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Error,
                     "registry.readme-locale",
-                    format!(
+                    tf!(
                         "{} is not a valid README name, the part between README. and .md must be a language tag such as zh-CN",
+                        "{} 不是有效的 README 文件名，README. 和 .md 之间的部分必须是语言标签，例如 zh-CN",
                         entry.path
                     ),
                 )
@@ -176,7 +208,10 @@ pub fn registry(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Error,
                 "registry.size",
-                "The registry accepts files of at most 64 MiB and 256 MiB in all",
+                t!(
+                    "The registry accepts files of at most 64 MiB and 256 MiB in all",
+                    "Winc Registry 接受的单个文件最大 64 MiB，总大小最大 256 MiB"
+                ),
             )
             .docs(PUBLISH);
     }
@@ -196,7 +231,10 @@ fn layout(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Warning,
                 "registry.layout",
-                "The plugin folder is not plugins/<dir> of a repository, the registry registers plugins at that path only",
+                t!(
+                    "The plugin folder is not plugins/<dir> of a repository, the registry registers plugins at that path only",
+                    "插件目录不是仓库里的 plugins/<dir>，Winc Registry 只登记这个路径下的插件"
+                ),
             )
             .docs(PUBLISH);
     } else if name.len() > 255
@@ -208,7 +246,10 @@ fn layout(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Error,
                 "registry.directory",
-                format!("The folder name {name} is not accepted, it must not start with a dot or end with a dot or a space"),
+                tf!(
+                    "The folder name {name} is not accepted, it must not start with a dot or end with a dot or a space",
+                    "目录名 {name} 不被接受，它不能以点开头，也不能以点或空格结尾"
+                ),
             )
             .docs(PUBLISH);
     }
@@ -217,12 +258,12 @@ fn layout(ctx: &Ctx, report: &mut Report) {
 /// Checks that `name` is a non-empty UTF-8 file of at most 1 MiB.
 fn required_text(ctx: &Ctx, report: &mut Report, name: &str, code: &'static str) {
     let problem = match ctx.tree.iter().find(|entry| entry.path == name) {
-        None => Some("is missing"),
+        None => Some(t!("is missing", "不存在")),
         Some(entry) if entry.link => return,
-        Some(entry) if entry.size == 0 => Some("is empty"),
-        Some(entry) if entry.size > MIB => Some("is over 1 MiB"),
+        Some(entry) if entry.size == 0 => Some(t!("is empty", "是空的")),
+        Some(entry) if entry.size > MIB => Some(t!("is over 1 MiB", "超过 1 MiB")),
         Some(_) if fs::read_to_string(ctx.project.folder.join(name)).is_err() => {
-            Some("is not UTF-8 text")
+            Some(t!("is not UTF-8 text", "不是 UTF-8 文本"))
         }
         Some(_) => None,
     };
@@ -231,7 +272,10 @@ fn required_text(ctx: &Ctx, report: &mut Report, name: &str, code: &'static str)
             .add(
                 Level::Error,
                 code,
-                format!("{name} {problem}, the registry requires it as non-empty UTF-8 text of at most 1 MiB"),
+                tf!(
+                    "{name} {problem}, the registry requires it as non-empty UTF-8 text of at most 1 MiB",
+                    "{name} {problem}，Winc Registry 要求它是非空的 UTF-8 文本，且不超过 1 MiB"
+                ),
             )
             .at(name, None)
             .docs(PUBLISH);
@@ -249,8 +293,9 @@ pub fn versions(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Warning,
                 code,
-                format!(
-                    "{file} says version {found} and plugin.json says {version}, keep them the same"
+                tf!(
+                    "{file} says version {found} and plugin.json says {version}, keep them the same",
+                    "{file} 里的版本是 {found}，plugin.json 里是 {version}，请保持一致"
                 ),
             )
             .at(
@@ -284,7 +329,10 @@ pub fn versions(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Note,
                 "version.changelog",
-                "There is no CHANGELOG.md, users read it to see what an update changes",
+                t!(
+                    "There is no CHANGELOG.md, users read it to see what an update changes",
+                    "没有 CHANGELOG.md，用户靠它了解一次更新改了什么"
+                ),
             )
             .docs("usage/publish/#documentation-files");
         return;
@@ -302,7 +350,10 @@ pub fn versions(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Warning,
                 "version.changelog",
-                format!("No heading of CHANGELOG.md mentions version {version}"),
+                tf!(
+                    "No heading of CHANGELOG.md mentions version {version}",
+                    "CHANGELOG.md 里没有标题提到版本 {version}"
+                ),
             )
             .at("CHANGELOG.md", None)
             .docs("code-plugins/packaging/#versions");
@@ -326,7 +377,10 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Error,
                 "locales.limit",
-                "Winc reads at most 32 locale files",
+                t!(
+                    "Winc reads at most 32 locale files",
+                    "Winc 最多读取 32 个本地化文件"
+                ),
             )
             .docs(LOCALIZATION);
     }
@@ -342,7 +396,10 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Error,
                     "locales.size",
-                    format!("{file} is over 64 KiB, Winc ignores it"),
+                    tf!(
+                        "{file} is over 64 KiB, Winc ignores it",
+                        "{file} 超过 64 KiB，Winc 会忽略它"
+                    ),
                 )
                 .at(file, None)
                 .docs(LOCALIZATION);
@@ -355,7 +412,10 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
                     .add(
                         Level::Error,
                         "locales.parse",
-                        format!("The file cannot be read as UTF-8 text: {error}"),
+                        tf!(
+                            "The file cannot be read as UTF-8 text: {error}",
+                            "无法把文件读作 UTF-8 文本：{error}"
+                        ),
                     )
                     .at(file, None)
                     .docs(LOCALIZATION);
@@ -377,7 +437,10 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Error,
                     "registry.json",
-                    "The file has comments or trailing commas, the registry reads it as strict JSON",
+                    t!(
+                        "The file has comments or trailing commas, the registry reads it as strict JSON",
+                        "文件含有注释或多余的尾逗号，而 Winc Registry 按严格的 JSON 读取"
+                    ),
                 )
                 .at(file, None)
                 .docs(PUBLISH);
@@ -390,7 +453,10 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Error,
                     "locales.shape",
-                    "The file must be an object whose values are all text, Winc ignores it",
+                    t!(
+                        "The file must be an object whose values are all text, Winc ignores it",
+                        "文件必须是值全为文本的对象，Winc 会忽略它"
+                    ),
                 )
                 .at(file, None)
                 .docs(LOCALIZATION);
@@ -403,7 +469,10 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
                     .add(
                         Level::Error,
                         "locales.key",
-                        format!("The key {key} is not valid, it starts with a letter and has only letters, digits, . - and _"),
+                        tf!(
+                            "The key {key} is not valid, it starts with a letter and has only letters, digits, . - and _",
+                            "键 {key} 无效，它必须以字母开头，且只含字母、数字、. - 和 _"
+                        ),
                     )
                     .at(file, line_of(&text, &format!("\"{key}\"")))
                     .docs(LOCALIZATION);
@@ -423,7 +492,10 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Warning,
                     "locales.missing-key",
-                    format!("The key {key} is missing, another locale file defines it and Winc falls back to that one"),
+                    tf!(
+                        "The key {key} is missing, another locale file defines it and Winc falls back to that one",
+                        "缺少键 {key}，另一个本地化文件定义了它，Winc 会回退到那个文件"
+                    ),
                 )
                 .at(*file, None)
                 .docs(LOCALIZATION);
@@ -439,7 +511,10 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Warning,
                     "locales.undefined-key",
-                    format!("The manifest uses %{key}% and no locale file defines it, Winc shows the reference as it is"),
+                    tf!(
+                        "The manifest uses %{key}% and no locale file defines it, Winc shows the reference as it is",
+                        "清单使用了 %{key}%，但没有本地化文件定义它，Winc 会原样显示这个引用"
+                    ),
                 )
                 .at("plugin.json", ctx.line(&format!("%{key}%")))
                 .docs(LOCALIZATION);
@@ -454,7 +529,10 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Warning,
                 "locales.unused-key",
-                format!("The key {key} is used by neither the manifest nor a source file"),
+                tf!(
+                    "The key {key} is used by neither the manifest nor a source file",
+                    "键 {key} 既没有被清单使用，也没有被源文件使用"
+                ),
             )
             .at(*file, line_of(text, &format!("\"{key}\"")))
             .docs(LOCALIZATION);
@@ -542,14 +620,21 @@ pub fn files(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Error,
                     "files.symlink",
-                    "Symbolic links are not allowed, the registry and winc plugin pack reject them",
+                    t!(
+                        "Symbolic links are not allowed, the registry and winc plugin pack reject them",
+                        "不允许符号链接，Winc Registry 和 winc plugin pack 都会拒绝它们"
+                    ),
                 )
                 .at(&entry.path, None)
                 .docs(LAYOUT);
         }
         if let Some(why) = path_problem(&entry.path) {
             report
-                .add(Level::Error, "files.path", format!("The path {why}"))
+                .add(
+                    Level::Error,
+                    "files.path",
+                    tf!("The path {why}", "路径{why}"),
+                )
                 .at(&entry.path, None)
                 .docs(LAYOUT);
         }
@@ -563,7 +648,11 @@ pub fn files(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Error,
                 "files.case",
-                format!("{} differ only in case, the plugin cannot be installed on a case-insensitive file system", names.join(" and ")),
+                tf!(
+                    "{} differ only in case, the plugin cannot be installed on a case-insensitive file system",
+                    "{} 只有大小写不同，插件无法安装在不区分大小写的文件系统上",
+                    names.join(t!(" and ", " 和 "))
+                ),
             )
             .docs(LAYOUT);
     }
@@ -571,7 +660,11 @@ pub fn files(ctx: &Ctx, report: &mut Report) {
         let line = ctx.line(&format!("\"{path}\""));
         if let Some(why) = path_problem(&path) {
             report
-                .add(Level::Error, "files.path", format!("The path {path} {why}"))
+                .add(
+                    Level::Error,
+                    "files.path",
+                    tf!("The path {path} {why}", "路径 {path} {why}"),
+                )
                 .at("plugin.json", line)
                 .docs(LAYOUT);
             continue;
@@ -585,7 +678,10 @@ pub fn files(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Error,
                     "files.missing",
-                    format!("{path} is referenced and is not a file"),
+                    tf!(
+                        "{path} is referenced and is not a file",
+                        "{path} 被引用了，但它不是文件"
+                    ),
                 )
                 .at("plugin.json", line)
                 .docs(LAYOUT);
@@ -648,7 +744,7 @@ pub fn referenced_paths(manifest: &Value) -> Vec<String> {
 /// The reason a path breaks the path rules, or `None`.
 pub fn path_problem(path: &str) -> Option<&'static str> {
     if path.starts_with('/') {
-        return Some("is absolute");
+        return Some(t!("is absolute", "是绝对路径"));
     }
     for segment in path.split('/') {
         let stem = segment
@@ -662,18 +758,24 @@ pub fn path_problem(path: &str) -> Option<&'static str> {
                     .is_some_and(|digit| matches!(digit.as_bytes(), [b'1'..=b'9']))
             });
         if segment == ".." {
-            return Some("contains ..");
+            return Some(t!("contains ..", "包含 .."));
         } else if segment.is_empty() {
-            return Some("has an empty segment");
+            return Some(t!("has an empty segment", "含有空的段"));
         } else if segment.ends_with(['.', ' ']) {
-            return Some("has a segment that ends with a dot or a space");
+            return Some(t!(
+                "has a segment that ends with a dot or a space",
+                "有一段以点或空格结尾"
+            ));
         } else if segment
             .chars()
             .any(|c| c.is_control() || "\\:<>\"|?*".contains(c))
         {
-            return Some("has a character that Windows does not allow in a file name");
+            return Some(t!(
+                "has a character that Windows does not allow in a file name",
+                "有一段含有 Windows 文件名不允许的字符"
+            ));
         } else if reserved {
-            return Some("uses a reserved Windows name");
+            return Some(t!("uses a reserved Windows name", "用了 Windows 保留名"));
         }
     }
     None
@@ -691,7 +793,10 @@ fn snippets(ctx: &Ctx, report: &mut Report, path: &str) {
         problem(
             report,
             Level::Error,
-            format!("{path} is over 1 MiB or not UTF-8 text"),
+            tf!(
+                "{path} is over 1 MiB or not UTF-8 text",
+                "{path} 超过 1 MiB 或不是 UTF-8 文本"
+            ),
         );
         return;
     };
@@ -699,7 +804,10 @@ fn snippets(ctx: &Ctx, report: &mut Report, path: &str) {
         problem(
             report,
             Level::Error,
-            format!("{path} is over 64 KiB, Winc ignores it"),
+            tf!(
+                "{path} is over 64 KiB, Winc ignores it",
+                "{path} 超过 64 KiB，Winc 会忽略它"
+            ),
         );
         return;
     }
@@ -710,7 +818,10 @@ fn snippets(ctx: &Ctx, report: &mut Report, path: &str) {
                     problem(
                         report,
                         Level::Warning,
-                        format!("The snippet {name} needs a prefix and a body, Winc drops it"),
+                        tf!(
+                            "The snippet {name} needs a prefix and a body, Winc drops it",
+                            "代码片段 {name} 需要 prefix 和 body，Winc 会丢弃它"
+                        ),
                     );
                 }
             }
@@ -718,12 +829,18 @@ fn snippets(ctx: &Ctx, report: &mut Report, path: &str) {
         Ok(_) => problem(
             report,
             Level::Error,
-            format!("{path} must be an object of snippets"),
+            tf!(
+                "{path} must be an object of snippets",
+                "{path} 必须是由代码片段组成的对象"
+            ),
         ),
         Err(error) => problem(
             report,
             Level::Error,
-            format!("{path} is not valid JSON, {error}"),
+            tf!(
+                "{path} is not valid JSON, {error}",
+                "{path} 不是有效的 JSON，{error}"
+            ),
         ),
     }
 }
@@ -731,11 +848,11 @@ fn snippets(ctx: &Ctx, report: &mut Report, path: &str) {
 /// Checks a button icon: an SVG file of at most 16 KiB.
 fn icon(ctx: &Ctx, report: &mut Report, path: &str) {
     let problem = if !path.to_ascii_lowercase().ends_with(".svg") {
-        Some("must have the extension .svg")
+        Some(t!("must have the extension .svg", "必须使用扩展名 .svg"))
     } else if fs::metadata(ctx.project.folder.join(path)).is_ok_and(|meta| meta.len() > 16 * KIB) {
-        Some("is over 16 KiB")
+        Some(t!("is over 16 KiB", "超过 16 KiB"))
     } else if !ctx.read(path).is_some_and(|text| text.contains("<svg")) {
-        Some("is not an SVG in UTF-8 text")
+        Some(t!("is not an SVG in UTF-8 text", "不是 UTF-8 文本的 SVG"))
     } else {
         None
     };
@@ -744,7 +861,10 @@ fn icon(ctx: &Ctx, report: &mut Report, path: &str) {
             .add(
                 Level::Error,
                 "files.icon",
-                format!("The icon {path} {problem}, the button shows its title instead"),
+                tf!(
+                    "The icon {path} {problem}, the button shows its title instead",
+                    "图标 {path} {problem}，按钮会改为显示标题"
+                ),
             )
             .at("plugin.json", ctx.line(&format!("\"{path}\"")))
             .docs("code-plugins/packaging/#icons");
@@ -767,7 +887,10 @@ pub fn patterns(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Error,
                     "patterns.regex",
-                    format!("A problem pattern does not compile, {reason}"),
+                    tf!(
+                        "A problem pattern does not compile, {reason}",
+                        "问题模式无法编译，{reason}"
+                    ),
                 )
                 .at(
                     "plugin.json",
@@ -827,7 +950,10 @@ pub fn code(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Note,
                     "code.program-missing",
-                    format!("{shown} is not built yet, run wp build to build it"),
+                    tf!(
+                        "{shown} is not built yet, run wp build to build it",
+                        "{shown} 还没有构建，运行 wp build 来构建它"
+                    ),
                 )
                 .at("plugin.json", ctx.line("\"main\""))
                 .docs("code-plugins/packaging/#prebuilt-programs");
@@ -836,7 +962,10 @@ pub fn code(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Error,
                     "code.main-missing",
-                    format!("main.command runs {shown} and it does not exist"),
+                    tf!(
+                        "main.command runs {shown} and it does not exist",
+                        "main.command 运行 {shown}，但它不存在"
+                    ),
                 )
                 .at("plugin.json", ctx.line("\"main\""))
                 .docs("code-plugins/manifest/");
@@ -858,9 +987,15 @@ pub fn code(ctx: &Ctx, report: &mut Report) {
     if node_dependencies {
         let modules = folder.join("node_modules");
         let problem = if !modules.is_dir() {
-            Some("there is no node_modules folder")
+            Some(t!(
+                "there is no node_modules folder",
+                "没有 node_modules 目录"
+            ))
         } else if ignored(folder, "node_modules") {
-            Some("node_modules is ignored by git")
+            Some(t!(
+                "node_modules is ignored by git",
+                "node_modules 被 git 忽略了"
+            ))
         } else {
             None
         };
@@ -869,7 +1004,10 @@ pub fn code(ctx: &Ctx, report: &mut Report) {
                 .add(
                     Level::Warning,
                     "code.node-dependencies",
-                    format!("package.json lists dependencies and {problem}, so a user who installs the plugin cannot run it. Bundle the dependencies into the plugin or commit node_modules"),
+                    tf!(
+                        "package.json lists dependencies and {problem}, so a user who installs the plugin cannot run it. Bundle the dependencies into the plugin or commit node_modules",
+                        "package.json 列出了依赖，而且{problem}，所以安装插件的用户无法运行它。请把依赖打包进插件，或者提交 node_modules"
+                    ),
                 )
                 .at("package.json", None)
                 .docs(PACKAGING);
@@ -895,7 +1033,10 @@ pub fn code(ctx: &Ctx, report: &mut Report) {
             .add(
                 Level::Warning,
                 "code.python-dependencies",
-                "The plugin lists Python dependencies and ships none of them, so a user who installs the plugin cannot run it. Vendor the packages into the plugin folder",
+                t!(
+                    "The plugin lists Python dependencies and ships none of them, so a user who installs the plugin cannot run it. Vendor the packages into the plugin folder",
+                    "插件列出了 Python 依赖，却没有随插件提供，所以安装插件的用户无法运行它。请把这些包放进插件目录"
+                ),
             )
             .docs(PACKAGING);
     }

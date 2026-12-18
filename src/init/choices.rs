@@ -1,6 +1,7 @@
 //! The choices behind the questions of `wp init`: the options of each list, the flag names and
 //! the checks of typed answers.
 
+use crate::lang::t;
 use crate::plugin::{Runtime, plain_program, registry_id, valid_id};
 
 use super::ask::Options;
@@ -10,124 +11,198 @@ pub const KINDS: Options = &[
     (
         "declarative",
         "Declarative: commands, snippets, formatters, language servers, file types",
+        "声明式插件：命令、代码片段、格式化器、语言服务器、文件类型",
     ),
     (
         "code",
         "Code: your own program that draws pages, follows documents, adds completions",
+        "代码插件：你自己的程序，可绘制页面、跟踪文档、添加补全",
     ),
 ];
 
-pub const LANGUAGES: &[(&str, &str, Runtime)] = &[
+pub const LANGUAGES: &[(&str, &str, &str, Runtime)] = &[
     (
         "python",
         "Python 3: a single main.py, no build step",
+        "Python 3：单个 main.py，无需构建",
         Runtime::Python,
     ),
     (
         "typescript",
         "TypeScript: a single main.ts that Node.js runs directly, no build step",
+        "TypeScript：单个 main.ts，由 Node.js 直接运行，无需构建",
         Runtime::TypeScript,
     ),
     (
         "node",
         "Node.js (JavaScript): a single main.js, no build step",
+        "Node.js (JavaScript)：单个 main.js，无需构建",
         Runtime::Node,
     ),
     (
         "deno",
         "Deno: a single main.ts, no build step",
+        "Deno：单个 main.ts，无需构建",
         Runtime::Deno,
     ),
-    ("go", "Go: a Go module, built with go build", Runtime::Go),
+    (
+        "go",
+        "Go: a Go module, built with go build",
+        "Go：Go 模块，用 go build 构建",
+        Runtime::Go,
+    ),
     (
         "rust",
         "Rust: a cargo package, built with cargo build --release",
+        "Rust：cargo 包，用 cargo build --release 构建",
         Runtime::Rust,
     ),
     (
         "zig",
         "Zig: build.zig and src/main.zig, built with zig build",
+        "Zig：build.zig 和 src/main.zig，用 zig build 构建",
         Runtime::Zig,
     ),
     (
         "c",
         "C: main.c with CMake and cJSON, built with cmake",
+        "C：main.c 加 CMake 和 cJSON，用 cmake 构建",
         Runtime::C,
     ),
     (
         "other",
         "Other: any language, you give the command that starts the process",
+        "其他：任意语言，由你给出启动进程的命令",
         Runtime::Other,
     ),
 ];
 
 pub const PAGES: Options = &[
-    ("tab", "A tab, opened from a button on the tab bar"),
-    ("sidebar", "A view in the sidebar"),
-    ("panel", "A panel at the bottom of the window"),
+    (
+        "tab",
+        "A tab, opened from a button on the tab bar",
+        "标签页：从标签栏的按钮打开",
+    ),
+    ("sidebar", "A view in the sidebar", "侧边栏中的视图"),
+    (
+        "panel",
+        "A panel at the bottom of the window",
+        "窗口底部的面板",
+    ),
     (
         "preview",
         "A live preview next to documents of some languages",
+        "某些语言的文档旁的实时预览",
     ),
-    ("viewer", "A viewer that opens files by name, like *.csv"),
-    ("none", "No page: it works through shortcuts or documents"),
+    (
+        "viewer",
+        "A viewer that opens files by name, like *.csv",
+        "按文件名打开文件的查看器，如 *.csv",
+    ),
+    (
+        "none",
+        "No page: it works through shortcuts or documents",
+        "无页面：通过快捷键或文档工作",
+    ),
 ];
 
 pub const AGENTS: Options = &[
-    ("claude", "Claude Code: CLAUDE.md"),
+    ("claude", "Claude Code: CLAUDE.md", "Claude Code：CLAUDE.md"),
     (
         "agents",
         "Codex, Cursor, Gemini CLI or another agent that reads AGENTS.md",
+        "Codex、Cursor、Gemini CLI 或其他读取 AGENTS.md 的 agent",
     ),
-    ("both", "Both: AGENTS.md, and a CLAUDE.md that imports it"),
-    ("none", "None"),
+    (
+        "both",
+        "Both: AGENTS.md, and a CLAUDE.md that imports it",
+        "两者：AGENTS.md，以及导入它的 CLAUDE.md",
+    ),
+    ("none", "None", "无"),
 ];
 
 pub const REPOSITORY: Options = &[
     (
         "yes",
         "Yes: README, .gitignore and a workflow that checks the plugins",
+        "是：README、.gitignore，以及检查插件的工作流",
     ),
-    ("no", "No: only the plugin"),
+    ("no", "No: only the plugin", "否：只创建插件"),
 ];
 
 pub const ADDS: Options = &[
     (
         "command",
         "A command that runs a program, with a button or a shortcut",
+        "运行程序的命令，可带按钮或快捷键",
     ),
-    ("snippets", "Snippets for a language"),
-    ("formatter", "A formatter for a language"),
-    ("server", "A language server for a language"),
-    ("filetype", "File extensions for an existing language"),
+    ("snippets", "Snippets for a language", "某种语言的代码片段"),
+    (
+        "formatter",
+        "A formatter for a language",
+        "某种语言的格式化器",
+    ),
+    (
+        "server",
+        "A language server for a language",
+        "某种语言的语言服务器",
+    ),
+    (
+        "filetype",
+        "File extensions for an existing language",
+        "已有语言的文件扩展名",
+    ),
 ];
 
 pub const PLACES: Options = &[
-    ("terminal", "In a terminal tab, so the user sees the output"),
-    ("background", "In the background, output goes to the log"),
+    (
+        "terminal",
+        "In a terminal tab, so the user sees the output",
+        "在终端标签页中运行，用户能看到输出",
+    ),
+    (
+        "background",
+        "In the background, output goes to the log",
+        "在后台运行，输出写入日志",
+    ),
 ];
 
 pub const BUTTONS: Options = &[
-    ("toolbar", "On the plugin toolbar below the tab bar"),
-    ("tabbar", "At the right end of the tab bar"),
-    ("statusbar", "On the status bar"),
-    ("none", "No button"),
+    (
+        "toolbar",
+        "On the plugin toolbar below the tab bar",
+        "标签栏下方的插件工具栏",
+    ),
+    ("tabbar", "At the right end of the tab bar", "标签栏右端"),
+    ("statusbar", "On the status bar", "状态栏"),
+    ("none", "No button", "不加按钮"),
 ];
 
 pub const CAPABILITIES: Options = &[
     (
         "action",
         "A keyboard shortcut that sends an action to the process",
+        "向进程发送动作的快捷键",
     ),
-    ("documents", "Follow open documents of some languages"),
-    ("completion", "Add items to the completion list"),
+    (
+        "documents",
+        "Follow open documents of some languages",
+        "跟踪某些语言的已打开文档",
+    ),
+    (
+        "completion",
+        "Add items to the completion list",
+        "向补全列表添加条目",
+    ),
     (
         "file",
         "Read and write files in the workspace (permission \"file\")",
+        "读写工作区中的文件（权限 \"file\"）",
     ),
     (
         "edit",
         "Change documents through the editor (permission \"edit\")",
+        "通过编辑器修改文档（权限 \"edit\"）",
     ),
 ];
 
@@ -174,7 +249,11 @@ pub const FLAGS: &[&str] = &[
 
 pub fn text_problem(text: &str) -> Result<(), String> {
     if text.is_empty() || text.chars().any(char::is_control) {
-        Err("Enter some text, without control characters.".to_owned())
+        Err(t!(
+            "Enter some text, without control characters.",
+            "请输入文本，不要包含控制字符。"
+        )
+        .to_owned())
     } else {
         Ok(())
     }
@@ -182,7 +261,7 @@ pub fn text_problem(text: &str) -> Result<(), String> {
 
 pub fn no_control_characters(text: &str) -> Result<(), String> {
     if text.chars().any(char::is_control) {
-        Err("Use no control characters.".to_owned())
+        Err(t!("Use no control characters.", "不要使用控制字符。").to_owned())
     } else {
         Ok(())
     }
@@ -192,10 +271,11 @@ pub fn plugin_id(id: &str) -> Result<(), String> {
     if registry_id(id) {
         Ok(())
     } else {
-        Err(
-            "Use lowercase letters, digits, - and _ in two or more parts joined by dots."
-                .to_owned(),
+        Err(t!(
+            "Use lowercase letters, digits, - and _ in two or more parts joined by dots.",
+            "用小写字母、数字、- 和 _，由点连接成两段或更多段。"
         )
+        .to_owned())
     }
 }
 
@@ -208,14 +288,18 @@ pub fn new_plugin_id(id: &str) -> Result<(), String> {
 /// Checks the folder of an official plugin: no dots, and its id `winc.<folder>` is valid and free.
 pub fn new_folder(folder: &str) -> Result<(), String> {
     if folder.contains('.') {
-        return Err("Use no dots in the folder name.".to_owned());
+        return Err(t!("Use no dots in the folder name.", "目录名中不要使用点。").to_owned());
     }
     new_plugin_id(&format!("winc.{folder}"))
 }
 
 pub fn display_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.chars().any(char::is_control) {
-        Err("The name needs text and no control characters.".to_owned())
+        Err(t!(
+            "The name needs text and no control characters.",
+            "名称需要有文字，且不含控制字符。"
+        )
+        .to_owned())
     } else {
         Ok(())
     }
@@ -225,7 +309,11 @@ pub fn program_name(program: &str) -> Result<(), String> {
     if plain_program(program) {
         Ok(())
     } else {
-        Err("Use a program name: letters, digits and . _ - +".to_owned())
+        Err(t!(
+            "Use a program name: letters, digits and . _ - +",
+            "请使用程序名：字母、数字和 . _ - +"
+        )
+        .to_owned())
     }
 }
 
@@ -233,7 +321,11 @@ pub fn language_id(text: &str) -> Result<(), String> {
     if valid_id(text) {
         Ok(())
     } else {
-        Err("Use a language id: lowercase letters, digits, . - _".to_owned())
+        Err(t!(
+            "Use a language id: lowercase letters, digits, . - _",
+            "请使用语言 ID：小写字母、数字、. - _"
+        )
+        .to_owned())
     }
 }
 
@@ -247,7 +339,7 @@ pub fn language_or_any(text: &str) -> Result<(), String> {
 
 pub fn command_line(text: &str) -> Result<(), String> {
     if text.is_empty() {
-        Err("Enter the command line.".to_owned())
+        Err(t!("Enter the command line.", "请输入命令行。").to_owned())
     } else {
         Ok(())
     }
@@ -255,7 +347,11 @@ pub fn command_line(text: &str) -> Result<(), String> {
 
 pub fn shortcut_keys(key: &str) -> Result<(), String> {
     if key.contains(char::is_whitespace) {
-        Err("Write the keys joined with +, without spaces.".to_owned())
+        Err(t!(
+            "Write the keys joined with +, without spaces.",
+            "按键用 + 连接，不要加空格。"
+        )
+        .to_owned())
     } else {
         Ok(())
     }

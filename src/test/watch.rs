@@ -8,10 +8,19 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{Report, Workspace};
+use crate::lang::{t, tf};
 use crate::project::Project;
 
-const NETWORK: &str = "makes no network connection";
-const FILES: &str = "writes no file outside the test project and the temporary folder";
+fn network() -> &'static str {
+    t!("makes no network connection", "不建立网络连接")
+}
+
+fn files() -> &'static str {
+    t!(
+        "writes no file outside the test project and the temporary folder",
+        "不写入测试项目和临时目录之外的文件"
+    )
+}
 
 /// Something a process holds open.
 enum Open {
@@ -50,7 +59,13 @@ impl Watch {
         Self {
             allowed,
             anywhere,
-            unavailable: cfg!(windows).then(|| "wp cannot sample them on Windows".to_owned()),
+            unavailable: cfg!(windows).then(|| {
+                t!(
+                    "wp cannot sample them on Windows",
+                    "wp 无法在 Windows 上对它们采样"
+                )
+                .to_owned()
+            }),
             connections: BTreeSet::new(),
             files: BTreeSet::new(),
         }
@@ -90,22 +105,35 @@ impl Watch {
     /// Adds the checks for what the samples found.
     pub fn finish(&self, report: &mut Report) {
         if let Some(reason) = &self.unavailable {
-            report.skip(NETWORK, reason);
-            report.skip(FILES, reason);
+            report.skip(network(), reason);
+            report.skip(files(), reason);
             return;
         }
-        let list = |items: &BTreeSet<String>, text: &str| {
-            let lines: Vec<String> = items.iter().map(|item| format!("{text} {item}")).collect();
+        let list = |items: &BTreeSet<String>, line: fn(&str) -> String| {
+            let lines: Vec<String> = items.iter().map(|item| line(item)).collect();
             (!lines.is_empty()).then(|| lines.join("\n"))
         };
-        report.add(NETWORK, list(&self.connections, "connected to"));
+        report.add(
+            network(),
+            list(&self.connections, |item| {
+                tf!("connected to {item}", "连接到 {item}")
+            }),
+        );
         if self.anywhere {
             report.skip(
-                FILES,
-                "the plugin has the file permission with the scope all",
+                files(),
+                t!(
+                    "the plugin has the file permission with the scope all",
+                    "插件拥有 scope 为 all 的 file 权限"
+                ),
             );
         } else {
-            report.add(FILES, list(&self.files, "opened for writing:"));
+            report.add(
+                files(),
+                list(&self.files, |item| {
+                    tf!("opened for writing: {item}", "以写入方式打开：{item}")
+                }),
+            );
         }
     }
 }
@@ -160,7 +188,7 @@ fn lsof_open(pids: &[u32]) -> Result<Vec<Open>, String> {
     let output = Command::new("lsof")
         .args(["-nP", "-w", "-F", "pfatn", "-p", &list.join(",")])
         .output()
-        .map_err(|error| format!("lsof cannot be run: {error}"))?;
+        .map_err(|error| tf!("lsof cannot be run: {error}", "无法运行 lsof：{error}"))?;
     let text = String::from_utf8_lossy(&output.stdout);
     let mut found = Vec::new();
     let (mut access, mut kind) = (String::new(), String::new());

@@ -20,6 +20,7 @@ use crate::build::shown;
 use crate::development::DOCS;
 use crate::edit;
 use crate::init::ask::{Answer, Asker, Question};
+use crate::lang::{t, tf};
 use crate::project::{Kind, Project, strip_jsonc};
 use crate::style;
 
@@ -43,15 +44,22 @@ pub const SPEC: Spec = Spec {
 struct What {
     name: &'static str,
     about: &'static str,
+    about_zh: &'static str,
     /// Whether it needs a code plugin.
     code: bool,
     run: fn(&mut Ctx) -> Answer<()>,
 }
 
-const fn any(name: &'static str, about: &'static str, run: fn(&mut Ctx) -> Answer<()>) -> What {
+const fn any(
+    name: &'static str,
+    about: &'static str,
+    about_zh: &'static str,
+    run: fn(&mut Ctx) -> Answer<()>,
+) -> What {
     What {
         name,
         about,
+        about_zh,
         code: false,
         run,
     }
@@ -60,45 +68,53 @@ const fn any(name: &'static str, about: &'static str, run: fn(&mut Ctx) -> Answe
 const fn only_code(
     name: &'static str,
     about: &'static str,
+    about_zh: &'static str,
     run: fn(&mut Ctx) -> Answer<()>,
 ) -> What {
     What {
         name,
         about,
+        about_zh,
         code: true,
         run,
     }
 }
 
+impl What {
+    fn about(&self) -> &'static str {
+        t!(self.about, self.about_zh)
+    }
+}
+
 #[rustfmt::skip]
 const WHATS: &[What] = &[
-    any("command", "A command that runs a program", declarative::command),
-    any("button", "A button on a bar that runs a command, page or action", declarative::button),
-    any("menu", "A menu item that runs a command, page or action", declarative::menu),
-    any("keybinding", "A keyboard shortcut for a command, page or action", declarative::keybinding),
-    any("snippets", "A snippet file for a language", declarative::snippets),
-    any("formatter", "A formatter for a language", declarative::formatter),
-    any("fixer", "An automatic fix command for a language", declarative::fixer),
-    any("server", "A language server for a language", declarative::server),
-    any("filetype", "File extensions for an existing language", declarative::filetype),
-    any("language", "A new language with its file extensions", declarative::language_definition),
-    any("grammar", "A new language with a syntax highlighting rule file", declarative::grammar),
-    any("theme", "A color theme", declarative::theme),
-    any("icons", "A file icon for some extensions", declarative::icons),
-    any("setting", "A setting the user changes", declarative::setting),
-    any("input", "A value asked before a command runs", declarative::input),
-    any("dialog", "A dialog that gathers settings and inputs", declarative::dialog),
-    any("problem-pattern", "A named pattern that finds problems in command output", declarative::problem_pattern),
-    any("requires", "A program the plugin needs on the machine", declarative::requires),
-    only_code("page", "A page in a tab, the sidebar or the bottom panel", code::page),
-    only_code("documents", "Follow open documents of some languages", code::documents),
-    only_code("completion", "Add items to the completion list", code::completion),
-    only_code("action", "A shortcut that sends an action to the process", code::action),
-    only_code("decorations", "Colors and change markers on documents", code::decorations),
-    only_code("document-view", "A preview page next to documents of some languages", code::document_view),
-    only_code("file-page", "A page that opens files by name, like *.csv", code::file_page),
-    only_code("terminal", "Run a program in a terminal tab", code::terminal),
-    only_code("edit", "Change documents through the editor", code::edit),
+    any("command", "A command that runs a program", "运行程序的命令", declarative::command),
+    any("button", "A button on a bar that runs a command, page or action", "栏上运行命令、页面或动作的按钮", declarative::button),
+    any("menu", "A menu item that runs a command, page or action", "运行命令、页面或动作的菜单项", declarative::menu),
+    any("keybinding", "A keyboard shortcut for a command, page or action", "命令、页面或动作的快捷键", declarative::keybinding),
+    any("snippets", "A snippet file for a language", "某种语言的代码片段文件", declarative::snippets),
+    any("formatter", "A formatter for a language", "某种语言的格式化器", declarative::formatter),
+    any("fixer", "An automatic fix command for a language", "某种语言的自动修复命令", declarative::fixer),
+    any("server", "A language server for a language", "某种语言的语言服务器", declarative::server),
+    any("filetype", "File extensions for an existing language", "已有语言的文件扩展名", declarative::filetype),
+    any("language", "A new language with its file extensions", "带文件扩展名的新语言", declarative::language_definition),
+    any("grammar", "A new language with a syntax highlighting rule file", "带语法高亮规则文件的新语言", declarative::grammar),
+    any("theme", "A color theme", "配色主题", declarative::theme),
+    any("icons", "A file icon for some extensions", "某些扩展名的文件图标", declarative::icons),
+    any("setting", "A setting the user changes", "供用户修改的设置", declarative::setting),
+    any("input", "A value asked before a command runs", "命令运行前询问的值", declarative::input),
+    any("dialog", "A dialog that gathers settings and inputs", "汇集设置和输入的对话框", declarative::dialog),
+    any("problem-pattern", "A named pattern that finds problems in command output", "在命令输出中查找问题的命名模式", declarative::problem_pattern),
+    any("requires", "A program the plugin needs on the machine", "插件需要机器上具备的程序", declarative::requires),
+    only_code("page", "A page in a tab, the sidebar or the bottom panel", "标签页、侧边栏或底部面板中的页面", code::page),
+    only_code("documents", "Follow open documents of some languages", "跟踪某些语言的已打开文档", code::documents),
+    only_code("completion", "Add items to the completion list", "向补全列表添加条目", code::completion),
+    only_code("action", "A shortcut that sends an action to the process", "向进程发送动作的快捷键", code::action),
+    only_code("decorations", "Colors and change markers on documents", "文档上的颜色和更改标记", code::decorations),
+    only_code("document-view", "A preview page next to documents of some languages", "某些语言的文档旁的预览页面", code::document_view),
+    only_code("file-page", "A page that opens files by name, like *.csv", "按文件名打开文件的页面，如 *.csv", code::file_page),
+    only_code("terminal", "Run a program in a terminal tab", "在终端标签页中运行程序", code::terminal),
+    only_code("edit", "Change documents through the editor", "通过编辑器修改文档", code::edit),
 ];
 
 /// A change to `plugin.json`.
@@ -159,7 +175,11 @@ fn identifier(id: &str) -> Result<(), String> {
     {
         Ok(())
     } else {
-        Err("Use lowercase letters, digits, - and _ in an id.".to_owned())
+        Err(t!(
+            "Use lowercase letters, digits, - and _ in an id.",
+            "ID 中请使用小写字母、数字、- 和 _。"
+        )
+        .to_owned())
     }
 }
 
@@ -171,7 +191,11 @@ fn key_name(text: &str) -> Result<(), String> {
     if ok {
         Ok(())
     } else {
-        Err("Start with a letter, then use letters, digits, . - and _.".to_owned())
+        Err(t!(
+            "Start with a letter, then use letters, digits, . - and _.",
+            "以字母开头，后面用字母、数字、. - 和 _。"
+        )
+        .to_owned())
     }
 }
 
@@ -243,8 +267,9 @@ impl Ctx<'_, '_> {
         if self.project.folder.join(path).exists()
             || self.files.iter().any(|(file, _)| file == path)
         {
-            return fail(format!(
-                "{path} exists already, wp never overwrites a file."
+            return fail(tf!(
+                "{path} exists already, wp never overwrites a file.",
+                "{path} 已存在，wp 不会覆盖文件。"
             ));
         }
         self.files.push((path.to_owned(), text));
@@ -281,8 +306,9 @@ impl Ctx<'_, '_> {
         match (identifier(id), given) {
             (Ok(()), _) => Ok(id.to_owned()),
             (Err(problem), Some(_)) => fail(format!("--id: {problem}")),
-            (Err(problem), None) => fail(format!(
-                "There is no id to start from. {problem} Pass --id."
+            (Err(problem), None) => fail(tf!(
+                "There is no id to start from. {problem} Pass --id.",
+                "没有可用来生成 ID 的内容。{problem}请传入 --id。"
             )),
         }
     }
@@ -291,8 +317,9 @@ impl Ctx<'_, '_> {
     fn id_in(&mut self, derived: &str, pointer: &str, what: &str) -> Answer<String> {
         let id = self.id(derived)?;
         if self.has(pointer, "id", &id) {
-            return fail(format!(
-                "The {what} \"{id}\" exists already. Pass --id to name another one."
+            return fail(tf!(
+                "The {what} \"{id}\" exists already. Pass --id to name another one.",
+                "{what} \"{id}\" 已存在。请用 --id 指定另一个。"
             ));
         }
         Ok(id)
@@ -345,17 +372,24 @@ impl Ctx<'_, '_> {
                 known.push(command.to_owned());
             }
         }
-        let mut help = "a command id of this plugin, a built-in command such as format, \
-                        page:ID.PAGE, dialog:ID.DIALOG or main:ID.ACTION"
-            .to_owned();
+        let mut help = t!(
+            "a command id of this plugin, a built-in command such as format, \
+             page:ID.PAGE, dialog:ID.DIALOG or main:ID.ACTION",
+            "本插件的命令 ID，内置命令（如 format），page:ID.PAGE、dialog:ID.DIALOG 或 main:ID.ACTION"
+        )
+        .to_owned();
         if !known.is_empty() {
-            help.push_str(&format!(". This plugin has {}", known.join(", ")));
+            help.push_str(&tf!(
+                ". This plugin has {}",
+                "。本插件已有 {}",
+                known.join(", ")
+            ));
         }
         let target = self.asker.text(
             &Question {
                 default: known.first().map(String::as_str),
                 help: &help,
-                ..Question::new("target", "What does it run?")
+                ..Question::new("target", t!("What does it run?", "运行什么？"))
             },
             move |text| target_problem(&plugin, text),
         )?;
@@ -368,7 +402,10 @@ impl Ctx<'_, '_> {
             && let Some(id) = rest.strip_prefix(&format!("{}.", self.plugin_id()))
             && !self.has(pointer, "id", id)
         {
-            return fail(format!("{target} is not declared in plugin.json."));
+            return fail(tf!(
+                "{target} is not declared in plugin.json.",
+                "{target} 没有在 plugin.json 中声明。"
+            ));
         }
         Ok(target)
     }
@@ -400,7 +437,11 @@ impl Ctx<'_, '_> {
 /// Why `target` cannot be a command target of the plugin.
 fn target_problem(plugin: &str, target: &str) -> Result<(), String> {
     if target.is_empty() || target.contains(char::is_whitespace) {
-        return Err("Write a command id or a target such as page:ID.PAGE, without spaces.".into());
+        return Err(t!(
+            "Write a command id or a target such as page:ID.PAGE, without spaces.",
+            "请写命令 ID，或形如 page:ID.PAGE 的目标，不要有空格。"
+        )
+        .into());
     }
     match target.split_once(':') {
         Some((kind @ ("page" | "dialog" | "main"), rest))
@@ -408,7 +449,10 @@ fn target_problem(plugin: &str, target: &str) -> Result<(), String> {
                 .strip_prefix(&format!("{plugin}."))
                 .is_some_and(|name| !name.is_empty()) =>
         {
-            Err(format!("Write {kind}:{plugin}.NAME, it names this plugin."))
+            Err(tf!(
+                "Write {kind}:{plugin}.NAME, it names this plugin.",
+                "请写 {kind}:{plugin}.NAME，它指向本插件。"
+            ))
         }
         _ => Ok(()),
     }
@@ -450,8 +494,12 @@ impl Ctx<'_, '_> {
             };
             text = edited.map_err(|error| format!("plugin.json: {error}"))?;
         }
-        serde_json::from_str::<Value>(&strip_jsonc(&text))
-            .map_err(|error| format!("plugin.json would not be valid: {error}"))?;
+        serde_json::from_str::<Value>(&strip_jsonc(&text)).map_err(|error| {
+            tf!(
+                "plugin.json would not be valid: {error}",
+                "plugin.json 将不再有效：{error}"
+            )
+        })?;
         let mut outputs = vec![Output {
             path: "plugin.json".to_owned(),
             text,
@@ -490,7 +538,10 @@ impl Ctx<'_, '_> {
             for (key, english) in &self.texts {
                 if known.get(key).is_some() {
                     if name == "en-US.json" {
-                        return Err(format!("{path} has the key \"{key}\" already."));
+                        return Err(tf!(
+                            "{path} has the key \"{key}\" already.",
+                            "{path} 中已有键 \"{key}\"。"
+                        ));
                     }
                     continue;
                 }
@@ -531,7 +582,13 @@ pub fn run(args: &[String]) -> ExitCode {
             if json {
                 println!("{}", json!({ "error": "cancelled" }));
             } else {
-                println!("\n{}", style::dim("Cancelled. Nothing was written."));
+                println!(
+                    "\n{}",
+                    style::dim(t!(
+                        "Cancelled. Nothing was written.",
+                        "已取消。没有写入任何内容。"
+                    ))
+                );
             }
             return ExitCode::from(130);
         }
@@ -563,33 +620,49 @@ fn add(args: &Args, asker: &mut Asker, project: &Project) -> Answer<Done> {
         Some(name) => match WHATS.iter().find(|what| what.name == name) {
             Some(what) => what,
             None => {
-                return fail(format!(
+                return fail(tf!(
                     "\"{name}\" is not something wp add knows. Use {}.",
+                    "\"{name}\" 不是 wp add 认识的内容。可用：{}。",
                     list(true)
                 ));
             }
         },
         None if !asker.interactive() => {
-            return fail(format!("Say what to add. Use {}.", list(false)));
+            return fail(tf!(
+                "Say what to add. Use {}.",
+                "请说明要添加什么。可用：{}。",
+                list(false)
+            ));
         }
         None => {
             let available: Vec<&What> = WHATS.iter().filter(|what| !what.code || code).collect();
-            let labels: Vec<String> = (available.iter())
-                .map(|what| format!("{}: {}", what.name, what.about))
+            let labels: Vec<(String, String)> = (available.iter())
+                .map(|what| {
+                    (
+                        format!("{}: {}", what.name, what.about),
+                        format!("{}: {}", what.name, what.about_zh),
+                    )
+                })
                 .collect();
-            let options: Vec<(&str, &str)> = (available.iter().zip(&labels))
-                .map(|(what, label)| (what.name, label.as_str()))
+            let options: Vec<(&str, &str, &str)> = (available.iter().zip(&labels))
+                .map(|(what, (english, chinese))| (what.name, english.as_str(), chinese.as_str()))
                 .collect();
-            available[asker.select("what", "What do you want to add?", &options, None)?]
+            available[asker.select(
+                "what",
+                t!("What do you want to add?", "要添加什么？"),
+                &options,
+                None,
+            )?]
         }
     };
     if what.code && !code {
-        return fail(format!(
+        return fail(tf!(
             "{} needs a code plugin, and this plugin has no \"main\" in plugin.json.",
+            "{} 需要代码插件，而这个插件的 plugin.json 中没有 \"main\"。",
             what.name
         ));
     }
-    asker.section(what.name, what.about);
+    asker.section(what.name, what.about());
     let localized = project.folder.join("locales/en-US.json").is_file();
     let mut ctx = Ctx {
         asker,
@@ -648,7 +721,7 @@ fn print_json(project: &Project, done: &Done) {
 }
 
 fn report(project: &Project, done: &Done) {
-    style::section("Changed", "");
+    style::section(t!("Changed", "已更改"), "");
     for output in &done.outputs {
         let path = shown(&project.folder.join(&output.path));
         let mark = if output.created {
@@ -660,8 +733,11 @@ fn report(project: &Project, done: &Done) {
     }
     if !done.permissions.is_empty() {
         style::section(
-            "Permissions",
-            "Added to plugin.json. Winc asks the user to approve them.",
+            t!("Permissions", "权限"),
+            t!(
+                "Added to plugin.json. Winc asks the user to approve them.",
+                "已添加到 plugin.json。Winc 会请用户批准它们。"
+            ),
         );
         for permission in &done.permissions {
             println!("  {} {}", style::ok("+"), permission_name(permission));

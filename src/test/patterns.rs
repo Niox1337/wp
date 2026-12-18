@@ -9,6 +9,7 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use super::{Report, diff};
+use crate::lang::{t, tf};
 use crate::project::{Project, strip_jsonc};
 
 /// The most patterns one `problemPattern` holds.
@@ -52,7 +53,10 @@ pub fn run(report: &mut Report, project: &Project) {
         let expected = output.with_extension("json");
         let failure = check(project, &id, &output, &expected).err();
         report.add_at(
-            format!("pattern {id} finds its problems"),
+            tf!(
+                "pattern {id} finds its problems",
+                "问题模式 {id} 能找到预期的问题"
+            ),
             failure,
             expected,
         );
@@ -62,7 +66,12 @@ pub fn run(report: &mut Report, project: &Project) {
 fn check(project: &Project, id: &str, output: &Path, expected: &Path) -> Result<(), String> {
     let value = project.manifest()["problemPatterns"]
         .get(id)
-        .ok_or_else(|| format!("problemPatterns has no pattern named {id}"))?;
+        .ok_or_else(|| {
+            tf!(
+                "problemPatterns has no pattern named {id}",
+                "problemPatterns 中没有名为 {id} 的模式"
+            )
+        })?;
     let patterns = resolve(value)?;
     let read = |path: &Path| {
         fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
@@ -79,8 +88,9 @@ fn check(project: &Project, id: &str, output: &Path, expected: &Path) -> Result<
 fn resolve(value: &Value) -> Result<Vec<Pattern>, String> {
     let items = match value {
         Value::Array(items) if items.len() > MAX_PATTERNS => {
-            return Err(format!(
-                "a problemPattern has more than {MAX_PATTERNS} items"
+            return Err(tf!(
+                "a problemPattern has more than {MAX_PATTERNS} items",
+                "一个 problemPattern 的条目超过了 {MAX_PATTERNS} 个"
             ));
         }
         Value::Array(items) => items.as_slice(),
@@ -90,9 +100,9 @@ fn resolve(value: &Value) -> Result<Vec<Pattern>, String> {
     for item in items {
         match item {
             Value::String(name) => {
-                let known = builtin()
-                    .get(name)
-                    .ok_or_else(|| format!("{name} is not a built-in pattern"))?;
+                let known = builtin().get(name).ok_or_else(|| {
+                    tf!("{name} is not a built-in pattern", "{name} 不是内置模式")
+                })?;
                 patterns.extend(resolve(known)?);
             }
             object => patterns.push(pattern(object)?),
@@ -102,11 +112,16 @@ fn resolve(value: &Value) -> Result<Vec<Pattern>, String> {
 }
 
 fn pattern(value: &Value) -> Result<Pattern, String> {
-    let source = value["regexp"]
-        .as_str()
-        .ok_or("a pattern has no regexp string")?;
+    let source = value["regexp"].as_str().ok_or(t!(
+        "a pattern has no regexp string",
+        "有一个模式没有 regexp 字符串"
+    ))?;
     if source.len() > 1024 {
-        return Err("a regexp is longer than 1 KiB".to_owned());
+        return Err(t!(
+            "a regexp is longer than 1 KiB",
+            "有一个 regexp 超过了 1 KiB"
+        )
+        .to_owned());
     }
     let regex = Regex::new(source).map_err(|error| format!("regexp: {error}"))?;
     let group = |key: &str| -> Result<Option<usize>, String> {
@@ -118,9 +133,16 @@ fn pattern(value: &Value) -> Result<Pattern, String> {
             .map(|number| number as usize)
             .filter(|number| (1..=9).contains(number) && *number < regex.captures_len())
             .map(Some)
-            .ok_or_else(|| format!("{key} is not a capture group of the regexp"))
+            .ok_or_else(|| {
+                tf!(
+                    "{key} is not a capture group of the regexp",
+                    "{key} 不是该 regexp 的捕获组"
+                )
+            })
     };
-    let need = |key: &str| group(key)?.ok_or_else(|| format!("a pattern has no {key}"));
+    let need = |key: &str| {
+        group(key)?.ok_or_else(|| tf!("a pattern has no {key}", "有一个模式没有 {key}"))
+    };
     let (file, line, message) = (need("file")?, need("line")?, need("message")?);
     let (column, severity) = (group("column")?, group("severity")?);
     Ok(Pattern {

@@ -5,12 +5,13 @@ use std::collections::HashSet;
 use serde_json::{Map, Value};
 
 use super::capabilities;
+use crate::lang::{t, tf};
 
 /// The problems of the `params` of a `winc/render`.
 pub fn check_render(params: &Value) -> Vec<String> {
     let mut checker = Checker::default();
     if !params.get("page").is_some_and(Value::is_string) {
-        checker.problem("", "page is not a string".to_owned());
+        checker.problem("", t!("page is not a string", "page 不是字符串").to_owned());
     }
     match params.get("nodes").and_then(Value::as_array) {
         Some(nodes) => {
@@ -18,13 +19,21 @@ pub fn check_render(params: &Value) -> Vec<String> {
                 checker.node(node, &format!("nodes[{index}]"), 1);
             }
         }
-        None => checker.problem("", "nodes is not an array".to_owned()),
+        None => checker.problem("", t!("nodes is not an array", "nodes 不是数组").to_owned()),
     }
     let counts = [
-        ("the number of nodes", checker.count, "nodes"),
-        ("the number of inputs", checker.inputs, "inputs"),
         (
-            "the number of editable code boxes",
+            t!("the number of nodes", "节点数量"),
+            checker.count,
+            "nodes",
+        ),
+        (
+            t!("the number of inputs", "输入框数量"),
+            checker.inputs,
+            "inputs",
+        ),
+        (
+            t!("the number of editable code boxes", "可编辑代码框的数量"),
             checker.code_inputs,
             "codeInputs",
         ),
@@ -42,7 +51,7 @@ pub fn check_update(params: &Value) -> Vec<String> {
     let mut checker = Checker::default();
     match params.get("node") {
         Some(node) => checker.node(node, "node", 1),
-        None => checker.problem("", "node is missing".to_owned()),
+        None => checker.problem("", t!("node is missing", "缺少 node").to_owned()),
     }
     checker.problems
 }
@@ -71,7 +80,12 @@ pub fn limit(name: &str) -> usize {
 /// A problem that names the limit `key` when `count` is above it.
 fn over(what: &str, count: usize, key: &str) -> Option<String> {
     let max = limit(key);
-    (count > max).then(|| format!("{what} is {count}, over the limit {key} of {max}"))
+    (count > max).then(|| {
+        tf!(
+            "{what} is {count}, over the limit {key} of {max}",
+            "{what}为 {count}，超过了限制 {key} 的 {max}"
+        )
+    })
 }
 
 #[derive(Default)]
@@ -88,25 +102,31 @@ impl Checker {
         self.problems.push(if at.is_empty() {
             message
         } else {
-            format!("{at}: {message}")
+            tf!("{at}: {message}", "{at}：{message}")
         });
     }
 
     fn node(&mut self, node: &Value, at: &str, depth: usize) {
         self.count += 1;
         let Some(map) = node.as_object() else {
-            return self.problem(at, "is not an object".to_owned());
+            return self.problem(at, t!("is not an object", "不是对象").to_owned());
         };
         let Some(kind) = map.get("type").and_then(Value::as_str) else {
-            return self.problem(at, "has no type string".to_owned());
+            return self.problem(at, t!("has no type string", "没有 type 字符串").to_owned());
         };
         let known = capabilities()["nodes"]
             .as_array()
             .is_some_and(|types| types.iter().any(|known| known == kind));
         if !known {
-            return self.problem(at, format!("type \"{kind}\" is not a node type"));
+            return self.problem(
+                at,
+                tf!(
+                    "type \"{kind}\" is not a node type",
+                    "type \"{kind}\" 不是节点类型"
+                ),
+            );
         }
-        if let Some(message) = over("the nesting depth", depth, "depth") {
+        if let Some(message) = over(t!("the nesting depth", "嵌套深度"), depth, "depth") {
             self.problem(at, message);
         }
         self.id(map, kind, at);
@@ -136,15 +156,19 @@ impl Checker {
             Some(Value::String(id)) => {
                 let length = id.chars().count();
                 if length == 0 {
-                    self.problem(at, "id is empty".to_owned());
-                } else if let Some(message) = over("the id length", length, "id") {
+                    self.problem(at, t!("id is empty", "id 为空").to_owned());
+                } else if let Some(message) = over(t!("the id length", "id 的长度"), length, "id")
+                {
                     self.problem(at, message);
                 } else if !self.ids.insert(id.clone()) {
-                    self.problem(at, format!("id \"{id}\" is used twice"));
+                    self.problem(
+                        at,
+                        tf!("id \"{id}\" is used twice", "id \"{id}\" 被使用了两次"),
+                    );
                 }
             }
-            Some(_) => self.problem(at, "id is not a string".to_owned()),
-            None if needed => self.problem(at, format!("{kind} needs an id")),
+            Some(_) => self.problem(at, t!("id is not a string", "id 不是字符串").to_owned()),
+            None if needed => self.problem(at, tf!("{kind} needs an id", "{kind} 需要 id")),
             None => {}
         }
     }
@@ -164,32 +188,60 @@ impl Checker {
         let editable = map.get("editable") == Some(&Value::Bool(true));
         match kind {
             "heading" | "button" | "link" | "progress" => {
-                check("the text length", chars("text"), "text");
+                check(t!("the text length", "文本长度"), chars("text"), "text");
             }
             "text" => {
-                check("the text length", chars("text"), "richText");
-                check("the number of spans", items("spans"), "spans");
+                check(t!("the text length", "文本长度"), chars("text"), "richText");
+                check(
+                    t!("the number of spans", "spans 的数量"),
+                    items("spans"),
+                    "spans",
+                );
             }
             "input" => {
-                check("the value length", chars("value"), "fieldText");
+                check(
+                    t!("the value length", "值的长度"),
+                    chars("value"),
+                    "fieldText",
+                );
                 self.inputs += 1;
             }
             "code" => {
                 let key = if editable { "codeText" } else { "text" };
-                check("the text length", chars("text"), key);
-                check("the language length", chars("language"), "language");
+                check(t!("the text length", "文本长度"), chars("text"), key);
+                check(
+                    t!("the language length", "语言的长度"),
+                    chars("language"),
+                    "language",
+                );
                 self.code_inputs += usize::from(editable);
             }
-            "markdown" => check("the source size in bytes", bytes("source"), "markdown"),
-            "math" => check("the latex length", chars("latex"), "math"),
-            "svg" => check("the source size in bytes", bytes("source"), "svg"),
+            "markdown" => check(
+                t!("the source size in bytes", "源文本的字节数"),
+                bytes("source"),
+                "markdown",
+            ),
+            "math" => check(
+                t!("the latex length", "latex 的长度"),
+                chars("latex"),
+                "math",
+            ),
+            "svg" => check(
+                t!("the source size in bytes", "源文本的字节数"),
+                bytes("source"),
+                "svg",
+            ),
             "image" => check(
-                "the image size in bytes",
+                t!("the image size in bytes", "图片的字节数"),
                 bytes("data").map(|length| length / 4 * 3),
                 "image",
             ),
             "list" => {
-                check("the number of items", items("items"), "listItems");
+                check(
+                    t!("the number of items", "列表项的数量"),
+                    items("items"),
+                    "listItems",
+                );
                 let lengths = (map
                     .get("items")
                     .and_then(Value::as_array)
@@ -197,7 +249,11 @@ impl Checker {
                     .flatten())
                 .filter_map(|item| Some(item.as_str()?.chars().count()));
                 for length in lengths {
-                    check("the length of an item", Some(length), "text");
+                    check(
+                        t!("the length of an item", "列表项的长度"),
+                        Some(length),
+                        "text",
+                    );
                 }
             }
             "select" => {
@@ -206,10 +262,22 @@ impl Checker {
                 } else {
                     "options"
                 };
-                check("the number of options", items("options"), key);
+                check(
+                    t!("the number of options", "选项的数量"),
+                    items("options"),
+                    key,
+                );
             }
-            "tabs" => check("the number of children", items("children"), "tabs"),
-            "animation" => check("the number of frames", items("frames"), "frames"),
+            "tabs" => check(
+                t!("the number of children", "子节点的数量"),
+                items("children"),
+                "tabs",
+            ),
+            "animation" => check(
+                t!("the number of frames", "帧数"),
+                items("frames"),
+                "frames",
+            ),
             "table" => {
                 let rows: Vec<&Vec<Value>> = ["head", "body"]
                     .iter()
@@ -218,16 +286,20 @@ impl Checker {
                     .filter_map(Value::as_array)
                     .collect();
                 let widest = rows.iter().map(|row| row.len()).max().unwrap_or(0);
-                check("the number of columns", Some(widest), "tableColumns");
                 check(
-                    "the number of cells",
+                    t!("the number of columns", "列数"),
+                    Some(widest),
+                    "tableColumns",
+                );
+                check(
+                    t!("the number of cells", "单元格数量"),
                     Some(widest * rows.len()),
                     "tableCells",
                 );
                 for cell in rows.iter().copied().flatten() {
                     let length = cell.as_str().or(cell["text"].as_str());
                     check(
-                        "the length of a cell",
+                        t!("the length of a cell", "单元格的长度"),
                         length.map(|t| t.chars().count()),
                         "cellText",
                     );
@@ -235,9 +307,13 @@ impl Checker {
             }
             _ => {}
         }
-        check("the tooltip length", chars("tooltip"), "tooltip");
+        check(
+            t!("the tooltip length", "tooltip 的长度"),
+            chars("tooltip"),
+            "tooltip",
+        );
         for key in ["label", "placeholder", "alt", "caption"] {
-            check(&format!("the {key} length"), chars(key), "text");
+            check(&tf!("the {key} length", "{key} 的长度"), chars(key), "text");
         }
         found
     }
@@ -250,31 +326,31 @@ fn required(map: &Map<String, Value>, kind: &str) -> Vec<String> {
     let mut missing = Vec::new();
     let mut need = |ok: bool, what: &str| {
         if !ok {
-            missing.push(format!("needs {what}"));
+            missing.push(tf!("needs {what}", "需要 {what}"));
         }
     };
     match kind {
-        "heading" | "code" => need(text("text"), "a text string"),
+        "heading" | "code" => need(text("text"), t!("a text string", "text 字符串")),
         "text" => need(
             text("text") || array("spans").is_some(),
-            "a text string or spans",
+            t!("a text string or spans", "text 字符串或 spans"),
         ),
         "list" => need(
             array("items")
                 .is_some_and(|items| !items.is_empty() && items.iter().all(Value::is_string)),
-            "items that are strings",
+            t!("items that are strings", "items 都是字符串"),
         ),
         "progress" => need(
             map.get("value").is_some_and(Value::is_number),
-            "a number value",
+            t!("a number value", "value 是数字"),
         ),
         "select" => need(
             array("options")
                 .is_some_and(|options| !options.is_empty() && options.iter().all(Value::is_string)),
-            "options that are strings",
+            t!("options that are strings", "options 都是字符串"),
         ),
-        "markdown" => need(text("source"), "a source string"),
-        "math" => need(text("latex"), "a latex string"),
+        "markdown" => need(text("source"), t!("a source string", "source 字符串")),
+        "math" => need(text("latex"), t!("a latex string", "latex 字符串")),
         "table" => need(
             ["head", "body"].iter().all(|key| {
                 map.get(*key).is_none_or(|rows| {
@@ -287,21 +363,30 @@ fn required(map: &Map<String, Value>, kind: &str) -> Vec<String> {
                         .any(|row| row.as_array().is_some_and(|row| !row.is_empty()))
                 })
             }),
-            "head or body rows with cells",
+            t!(
+                "head or body rows with cells",
+                "head 或 body 有带单元格的行"
+            ),
         ),
         "image" => need(
             text("key") || (text("mime") && text("data")),
-            "a key or mime and data",
+            t!("a key or mime and data", "key，或 mime 和 data"),
         ),
-        "svg" => need(text("key") || text("source"), "a key or a source"),
+        "svg" => need(
+            text("key") || text("source"),
+            t!("a key or a source", "key 或 source"),
+        ),
         "animation" => need(
             array("frames").is_some_and(|frames| !frames.is_empty()),
             "frames",
         ),
-        "tabs" => need(array("children").is_some(), "a children array"),
+        "tabs" => need(
+            array("children").is_some(),
+            t!("a children array", "children 数组"),
+        ),
         "box" => need(
             map.get("children").is_none_or(Value::is_array),
-            "children to be an array",
+            t!("children to be an array", "children 是数组"),
         ),
         _ => {}
     }

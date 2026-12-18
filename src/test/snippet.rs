@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 use fancy_regex::Regex;
 
+use crate::lang::t;
+
 /// The most text an expansion may produce, in bytes.
 const MAX_TEXT: usize = 1 << 20;
 /// The deepest nesting of defaults.
@@ -25,7 +27,11 @@ pub fn parse(body: &str) -> Result<Vec<Part>, String> {
     };
     let parts = parser.parts(false, 0);
     if parser.invalid {
-        return Err("has a marker that is incomplete or invalid".to_owned());
+        return Err(t!(
+            "has a marker that is incomplete or invalid",
+            "存在不完整或无效的标记"
+        )
+        .to_owned());
     }
     Ok(parts)
 }
@@ -78,7 +84,7 @@ impl<'a> Expansion<'a> {
     fn render(&mut self, parts: &'a [Part]) -> Result<(), String> {
         for part in parts {
             if self.text.len() > MAX_TEXT {
-                return Err("expands to more than 1 MiB".to_owned());
+                return Err(t!("expands to more than 1 MiB", "展开后超过 1 MiB").to_owned());
             }
             match part {
                 Part::Text(text) => self.text.push_str(text),

@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::git::{Repo, gh};
+use crate::lang::{t, tf};
 use crate::steps::Steps;
 use crate::style;
 
@@ -26,8 +27,17 @@ pub fn run(context: &Context, steps: &mut Steps) -> Result<Value, String> {
     } = context;
     let local = project.version();
     let text = contents(repo, file)?;
-    steps.section("Registration", &format!("{REGISTRY} {file}"));
-    steps.say(&format!("  Local version       {}", style::accent(local)));
+    let width = t!(20, 12);
+    let label = |text: &str| format!("  {}", style::pad(text, width));
+    steps.section(
+        t!("Registration", "登记内容"),
+        &format!("{REGISTRY} {file}"),
+    );
+    steps.say(&format!(
+        "{}{}",
+        label(t!("Local version", "本地版本")),
+        style::accent(local)
+    ));
     let registration = text.as_deref().map(|text| {
         let get = |key: &str| field(text, key).unwrap_or_default();
         let status = field(text, "status").unwrap_or_else(|| "active".to_owned());
@@ -36,26 +46,34 @@ pub fn run(context: &Context, steps: &mut Steps) -> Result<Value, String> {
     let registration = match registration {
         Some((version, commit, status)) => {
             steps.say(&format!(
-                "  Registered version  {}",
+                "{}{}",
+                label(t!("Registered version", "已登记版本")),
                 style::accent(&version)
             ));
             steps.say(&format!(
-                "  Commit              {}",
+                "{}{}",
+                label(t!("Commit", "提交")),
                 &commit[..7.min(commit.len())]
             ));
-            steps.say(&format!("  Status              {status}"));
+            steps.say(&format!("{}{status}", label(t!("Status", "状态"))));
             json!({ "version": version, "commit": commit, "status": status })
         }
         None => {
-            steps.say(&format!("  {}", style::dim("Not registered.")));
+            steps.say(&format!(
+                "  {}",
+                style::dim(t!("Not registered.", "尚未登记。"))
+            ));
             Value::Null
         }
     };
 
     let pull = newest(repo, file)?;
     steps.section(
-        "Newest pull request",
-        "The latest one that changes the registration file.",
+        t!("Newest pull request", "最新的 PR"),
+        t!(
+            "The latest one that changes the registration file.",
+            "最近一个修改登记文件的 PR。"
+        ),
     );
     let pull = match pull {
         Some(pull) => {
@@ -64,7 +82,7 @@ pub fn run(context: &Context, steps: &mut Steps) -> Result<Value, String> {
             detail
         }
         None => {
-            steps.say(&format!("  {}", style::dim("None.")));
+            steps.say(&format!("  {}", style::dim(t!("None.", "没有。"))));
             Value::Null
         }
     };
@@ -156,8 +174,8 @@ fn detail(repo: &Repo, pull: &Value) -> Result<Value, String> {
         ],
         None,
     )?;
-    let threads: Value =
-        serde_json::from_str(&threads).map_err(|error| format!("review threads: {error}"))?;
+    let threads: Value = serde_json::from_str(&threads)
+        .map_err(|error| tf!("review threads: {error}", "审查线程：{error}"))?;
     let unresolved: Vec<Value> = (threads["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
         .as_array()
         .into_iter()
@@ -185,7 +203,7 @@ fn detail(repo: &Repo, pull: &Value) -> Result<Value, String> {
 }
 
 fn show(steps: &Steps, pull: &Value) {
-    let text = |value: &Value| value.as_str().unwrap_or("none").to_owned();
+    let text = |value: &Value| value.as_str().unwrap_or(t!("none", "无")).to_owned();
     steps.say(&format!(
         "  #{} {} ({})",
         pull["number"],
@@ -196,13 +214,13 @@ fn show(steps: &Steps, pull: &Value) {
     let rows = |key: &str, row: &dyn Fn(&Value) -> String| {
         let items = pull[key].as_array().map_or(&[][..], Vec::as_slice);
         if items.is_empty() {
-            steps.say(&format!("    {}", style::dim("none")));
+            steps.say(&format!("    {}", style::dim(t!("none", "无"))));
         }
         for item in items {
             steps.say(&format!("    {}", row(item)));
         }
     };
-    steps.say("  Checks");
+    steps.say(&format!("  {}", t!("Checks", "检查")));
     rows("checks", &|check| {
         format!(
             "{}  {}",
@@ -210,7 +228,7 @@ fn show(steps: &Steps, pull: &Value) {
             style::accent(&text(&check["result"]))
         )
     });
-    steps.say("  Reviews");
+    steps.say(&format!("  {}", t!("Reviews", "审查")));
     rows("reviews", &|review| {
         format!(
             "{}  {}",
@@ -218,7 +236,10 @@ fn show(steps: &Steps, pull: &Value) {
             style::accent(&text(&review["state"]))
         )
     });
-    steps.say("  Unresolved review comments");
+    steps.say(&format!(
+        "  {}",
+        t!("Unresolved review comments", "未解决的审查评论")
+    ));
     rows("unresolved", &|comment| {
         format!(
             "{}:{}  {}: {}",

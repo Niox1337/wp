@@ -9,6 +9,7 @@ use zip::ZipArchive;
 
 use crate::args::{self, Spec};
 use crate::check::DOCS;
+use crate::lang::{t, tf};
 use crate::style;
 
 /// Every English docs page as Markdown, written by `scripts/docs.py`.
@@ -33,18 +34,29 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp docs",
-        "search the plugin docs offline or print one page",
+        t!(
+            "search the plugin docs offline or print one page",
+            "离线搜索插件文档，或输出一页"
+        ),
         SPEC.usage,
         &[
             (
-                "Search",
-                "Prints the pages that match the words of QUERY, best first, at most 8, each with its address\n\
-                 and its best matching lines. A word in a title or a heading counts more than one in the text.\n\
-                 The exit code is 1 when no page matches.",
+                t!("Search", "搜索"),
+                t!(
+                    "Prints the pages that match the words of QUERY, best first, at most 8, each with its address\n\
+                     and its best matching lines. A word in a title or a heading counts more than one in the text.\n\
+                     The exit code is 1 when no page matches.",
+                    "输出与 QUERY 中的词匹配的页面，最匹配的在前，最多 8 个，每个页面附带它的地址和\n\
+                     最匹配的几行。出现在标题或小标题中的词比出现在正文中的词权重更高。\n\
+                     没有页面匹配时退出码为 1。"
+                ),
             ),
             (
-                "Page",
-                "--page PAGE  Print one page as text, for example manifest/permissions",
+                t!("Page", "页面"),
+                t!(
+                    "--page PAGE  Print one page as text, for example manifest/permissions",
+                    "--page PAGE  以文本输出一个页面，例如 manifest/permissions"
+                ),
             ),
         ],
     )
@@ -70,17 +82,12 @@ impl Page {
 
 /// Every page of the archive.
 fn pages() -> Result<Vec<Page>, String> {
-    let mut archive =
-        ZipArchive::new(Cursor::new(ARCHIVE)).map_err(|error| format!("docs archive: {error}"))?;
+    let broken = |error: &dyn std::fmt::Display| tf!("docs archive: {error}", "文档归档：{error}");
+    let mut archive = ZipArchive::new(Cursor::new(ARCHIVE)).map_err(|error| broken(&error))?;
     let mut pages = Vec::new();
     for index in 0..archive.len() {
-        let mut file = archive
-            .by_index(index)
-            .map_err(|error| format!("docs archive: {error}"))?;
-        let entry = file
-            .name()
-            .map_err(|error| format!("docs archive: {error}"))?
-            .into_owned();
+        let mut file = archive.by_index(index).map_err(|error| broken(&error))?;
+        let entry = file.name().map_err(|error| broken(&error))?.into_owned();
         let mut text = String::new();
         file.read_to_string(&mut text)
             .map_err(|error| format!("{entry}: {error}"))?;
@@ -170,8 +177,9 @@ pub fn run(args: &[String]) -> ExitCode {
     if let Some(name) = args.value("page") {
         let name = name.trim().trim_end_matches(".md").trim_matches('/');
         let Some(page) = pages.iter().find(|page| page.name == name) else {
-            return args.fail(&format!(
-                "no docs page {name}, wp docs QUERY finds the pages about a term"
+            return args.fail(&tf!(
+                "no docs page {name}, wp docs QUERY finds the pages about a term",
+                "没有文档页面 {name}，用 wp docs QUERY 可以找到与某个术语相关的页面"
             ));
         };
         if args.flag("json") {
@@ -192,7 +200,10 @@ pub fn run(args: &[String]) -> ExitCode {
     let query = args.positionals.join(" ");
     let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if terms.is_empty() {
-        return args.fail("name what to search for, or a page with --page");
+        return args.fail(t!(
+            "name what to search for, or a page with --page",
+            "请给出要搜索的内容，或用 --page 指定页面"
+        ));
     }
     let mut ranked: Vec<((usize, usize), &Page)> = pages
         .iter()
@@ -202,7 +213,10 @@ pub fn run(args: &[String]) -> ExitCode {
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
     ranked.truncate(MOST_PAGES);
     if ranked.is_empty() {
-        return args.fail(&format!("no docs page matches {query}"));
+        return args.fail(&tf!(
+            "no docs page matches {query}",
+            "没有文档页面匹配 {query}"
+        ));
     }
     if args.flag("json") {
         let found: Vec<_> = ranked

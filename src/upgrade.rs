@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use crate::args::{self, Spec};
 use crate::check::notices::recognised;
 use crate::guide;
+use crate::lang::{t, tf};
 use crate::plugin::{CODE_WINC, SCHEMA_URL};
 use crate::project::{Kind, Project};
 use crate::steps::Steps;
@@ -25,15 +26,21 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp upgrade",
-        "bring an older plugin up to date",
+        t!("bring an older plugin up to date", "让旧插件保持最新"),
         SPEC.usage,
         &[(
-            "What it does",
-            "Adds the members of plugin.json that Winc Registry needs when they are missing ($schema,\n\
-             manifestVersion, type and license, which is read from LICENSE), raises the winc range of a\n\
-             code plugin to the first Winc with the code plugin protocol, and refreshes the agent guides\n\
-             that have the <!-- wp:guide --> lines. Every change is printed first and written only after\n\
-             you agree.",
+            t!("What it does", "功能"),
+            t!(
+                "Adds the members of plugin.json that Winc Registry needs when they are missing ($schema,\n\
+                 manifestVersion, type and license, which is read from LICENSE), raises the winc range of a\n\
+                 code plugin to the first Winc with the code plugin protocol, and refreshes the agent guides\n\
+                 that have the <!-- wp:guide --> lines. Every change is printed first and written only after\n\
+                 you agree.",
+                "在 plugin.json 缺少 Winc Registry 所需的字段时添加它们（$schema、manifestVersion、type 和\n\
+                 license，license 从 LICENSE 读取），把代码插件的 winc 范围提升到第一个支持代码插件协议\n\
+                 的 Winc，并更新带有 <!-- wp:guide --> 行的编程 agent 指南。每项改动都会先打印出来，\n\
+                 在你同意后才写入。"
+            ),
         )],
     )
 }
@@ -74,26 +81,40 @@ fn upgrade(folder: Option<&Path>, steps: &mut Steps) -> Result<Value, String> {
         edits.push((
             "$schema",
             json!(SCHEMA_URL),
-            format!("add \"$schema\": {SCHEMA_URL}"),
+            tf!(
+                "add \"$schema\": {SCHEMA_URL}",
+                "添加 \"$schema\": {SCHEMA_URL}"
+            ),
         ));
     }
     if manifest.get("manifestVersion").is_none() {
         edits.push((
             "manifestVersion",
             json!(1),
-            "add \"manifestVersion\": 1".to_owned(),
+            t!("add \"manifestVersion\": 1", "添加 \"manifestVersion\": 1").to_owned(),
         ));
     }
     if manifest.get("type").is_none() {
         let kind = if code { "code" } else { "declarative" };
-        edits.push(("type", json!(kind), format!("add \"type\": \"{kind}\"")));
+        edits.push((
+            "type",
+            json!(kind),
+            tf!("add \"type\": \"{kind}\"", "添加 \"type\": \"{kind}\""),
+        ));
     }
     if manifest.get("license").is_none() {
         match license(&project) {
-            Some(spdx) => edits.push(("license", json!(spdx), format!("add \"license\": \"{spdx}\""))),
+            Some(spdx) => edits.push((
+                "license",
+                json!(spdx),
+                tf!("add \"license\": \"{spdx}\"", "添加 \"license\": \"{spdx}\""),
+            )),
             None => steps.say(&format!(
                 "  {}",
-                style::dim("license is missing and wp does not recognise the text of LICENSE, add it yourself")
+                style::dim(t!(
+                    "license is missing and wp does not recognise the text of LICENSE, add it yourself",
+                    "缺少 license，wp 无法识别 LICENSE 的文本，请自己添加"
+                ))
             )),
         }
     }
@@ -104,7 +125,10 @@ fn upgrade(folder: Option<&Path>, steps: &mut Steps) -> Result<Value, String> {
         edits.push((
             "winc",
             json!(CODE_WINC),
-            format!("raise \"winc\" from \"{range}\" to \"{CODE_WINC}\", the first Winc with the code plugin protocol"),
+            tf!(
+                "raise \"winc\" from \"{range}\" to \"{CODE_WINC}\", the first Winc with the code plugin protocol",
+                "把 \"winc\" 从 \"{range}\" 提升到 \"{CODE_WINC}\"，这是第一个支持代码插件协议的 Winc"
+            ),
         ));
     }
     let manifest_path = project.folder.join("plugin.json");
@@ -120,7 +144,11 @@ fn upgrade(folder: Option<&Path>, steps: &mut Steps) -> Result<Value, String> {
             && let Some(new) = guide::refreshed(&found)
             && new != found
         {
-            let note = format!("refresh the generated guide in {}", path.display());
+            let note = tf!(
+                "refresh the generated guide in {}",
+                "更新 {} 中生成的指南",
+                path.display()
+            );
             guides.push((path, new, note));
         }
     }
@@ -128,20 +156,24 @@ fn upgrade(folder: Option<&Path>, steps: &mut Steps) -> Result<Value, String> {
         .chain(guides.iter().map(|(_, _, note)| note))
         .collect();
     if notes.is_empty() {
-        steps.say(&format!(
+        steps.say(&tf!(
             "\n  {} is up to date, nothing to change.\n",
+            "\n  {} 已是最新，无需改动。\n",
             project.id()
         ));
         return Ok(json!({ "plugin": project.id(), "changes": [], "written": false }));
     }
-    steps.section("Changes", "");
+    steps.section(t!("Changes", "改动"), "");
     for note in &notes {
         steps.say(&format!("  {} {note}", style::accent("~")));
     }
     let changes: Vec<String> = notes.iter().map(|note| (*note).clone()).collect();
     steps.say("");
-    if !steps.ask("Write these changes?")? {
-        steps.say(&format!("  {}\n", style::dim("Nothing was written.")));
+    if !steps.ask(t!("Write these changes?", "写入这些改动吗？"))? {
+        steps.say(&format!(
+            "  {}\n",
+            style::dim(t!("Nothing was written.", "没有写入任何内容。"))
+        ));
         return Ok(json!({ "plugin": project.id(), "changes": changes, "written": false }));
     }
     if !edits.is_empty() {

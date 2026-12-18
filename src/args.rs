@@ -82,7 +82,7 @@ impl Args {
         if self.flag("json") {
             println!("{}", json!({ "error": message }));
         } else {
-            eprintln!("{} {message}", style::error(t!("error:", "错误：")));
+            eprintln!("{} {message}", style::error(t!("error:", "错误:")));
         }
         ExitCode::FAILURE
     }
@@ -103,8 +103,8 @@ pub fn parse(spec: &Spec, args: &[String]) -> Result<Args, ExitCode> {
     read(spec, args).map_err(|message| {
         eprintln!(
             "{} {message}\n\n{} {}",
-            style::error(t!("error:", "错误：")),
-            style::bold(t!("usage:", "用法：")),
+            style::error(t!("error:", "错误:")),
+            style::bold(t!("usage:", "用法:")),
             spec.usage
         );
         ExitCode::from(2)

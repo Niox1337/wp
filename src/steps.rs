@@ -8,6 +8,7 @@ use inquire::Confirm;
 use serde_json::{Value, json};
 
 use crate::args::Args;
+use crate::lang::{t, tf};
 use crate::style;
 
 /// One step of a command and whether it was carried out.
@@ -56,7 +57,10 @@ impl Steps {
     /// Lists a step that a dry run skips.
     fn plan(&mut self, title: &str, commands: &[String]) {
         if !self.json {
-            println!("  {} would {title}", style::dim("-"));
+            println!(
+                "{}",
+                tf!("  {} would {title}", "  {} 将会{title}", style::dim("-"))
+            );
             for command in commands {
                 println!("      {}", style::code(command));
             }
@@ -74,12 +78,18 @@ impl Steps {
             self.plan(title, commands);
             return Ok(false);
         }
-        self.section(&capitalized(title), "This leaves your machine.");
+        self.section(
+            &capitalized(title),
+            t!(
+                "This leaves your machine.",
+                "这一步会把内容发到你的电脑之外。"
+            ),
+        );
         for command in commands {
             self.say(&format!("  {}", style::code(command)));
         }
         if !self.confirmed()? {
-            return Err(format!("you declined to {title}"));
+            return Err(tf!("you declined to {title}", "你拒绝了这一步：{title}"));
         }
         Ok(true)
     }
@@ -131,7 +141,7 @@ impl Steps {
         if self.yes {
             return Ok(true);
         }
-        confirm("Go ahead?")
+        confirm(t!("Go ahead?", "继续吗？"))
     }
 
     /// The steps as JSON: each title with whether it was carried out.
@@ -163,9 +173,9 @@ impl Steps {
                 json!({ "error": error, "dryRun": self.dry_run, "steps": self.listed() })
             );
         } else {
-            eprintln!("{} {error}", style::error("error:"));
+            eprintln!("{} {error}", style::error(t!("error:", "错误:")));
             if !done.is_empty() {
-                eprintln!("\nAlready done:");
+                eprintln!("\n{}", t!("Already done:", "已完成："));
                 for title in done {
                     eprintln!("  {} {title}", style::ok("+"));
                 }
@@ -177,8 +187,9 @@ impl Steps {
 
 fn confirm(question: &str) -> Result<bool, String> {
     if !std::io::stdin().is_terminal() {
-        return Err(format!(
-            "there is no terminal to ask \"{question}\" on, pass --yes to agree"
+        return Err(tf!(
+            "there is no terminal to ask \"{question}\" on, pass --yes to agree",
+            "没有终端可以询问 \"{question}\"，加上 --yes 表示同意"
         ));
     }
     inquire::set_global_render_config(style::theme());

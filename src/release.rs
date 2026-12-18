@@ -15,6 +15,7 @@ use crate::args::{self, Args, Spec};
 use crate::build::{self, shown};
 use crate::check::{self, Level};
 use crate::git::{Repo, capture, gh};
+use crate::lang::{t, tf};
 use crate::project::Project;
 use crate::steps::Steps;
 use crate::{edit, style, test, version};
@@ -36,31 +37,53 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp release",
-        "raise the version, package the programs, tag and release",
+        t!(
+            "raise the version, package the programs, tag and release",
+            "提升版本、打包程序、打标签并发布"
+        ),
         SPEC.usage,
         &[
             (
-                "What it does",
-                "Needs a clean working tree on the default branch. Writes the version into plugin.json,\n\
-                 Cargo.toml and package.json, adds a CHANGELOG.md section, and runs wp check and wp test. For a\n\
-                 compiled process it packs one archive per platform and fills in main.binaries. Then it commits,\n\
-                 tags and asks before it pushes and creates the GitHub release. It stops in the official\n\
-                 plugins repository, which has no tag or release per plugin.",
+                t!("What it does", "功能"),
+                t!(
+                    "Needs a clean working tree on the default branch. Writes the version into plugin.json,\n\
+                     Cargo.toml and package.json, adds a CHANGELOG.md section, and runs wp check and wp test. For a\n\
+                     compiled process it packs one archive per platform and fills in main.binaries. Then it commits,\n\
+                     tags and asks before it pushes and creates the GitHub release. It stops in the official\n\
+                     plugins repository, which has no tag or release per plugin.",
+                    "要求工作区干净，并且位于默认分支。把版本写入 plugin.json、Cargo.toml 和 package.json，\n\
+                     在 CHANGELOG.md 里添加新的一节，并运行 wp check 和 wp test。编译型进程会为每个平台\n\
+                     打包一个归档，并填写 main.binaries。然后提交并打标签，在推送和创建 GitHub release\n\
+                     之前先询问你。在官方插件仓库中会直接停止，因为那里的插件没有各自的标签和 release。"
+                ),
             ),
             (
-                "Flags",
-                "--version X.Y.Z            The version to release\n\
-                 --bump patch|minor|major   Raise the current version (default: patch)\n\
-                 --artifacts DIR            Programs built on other machines, one file per platform key, such\n\
-                 \x20                          as macos-arm64 or windows-x64.exe (default: .winc-bin/targets when\n\
-                 \x20                          it exists, which wp build --all-targets fills)\n\
-                 --platforms KEYS           The platform keys to release, separated by commas (default: those\n\
-                 \x20                          in main.binaries, otherwise all that the plugin supports)\n\
-                 --dry-run                  Print the steps without carrying them out",
+                t!("Flags", "本命令的选项"),
+                t!(
+                    "--version X.Y.Z            The version to release\n\
+                     --bump patch|minor|major   Raise the current version (default: patch)\n\
+                     --artifacts DIR            Programs built on other machines, one file per platform key, such\n\
+                     \x20                          as macos-arm64 or windows-x64.exe (default: .winc-bin/targets when\n\
+                     \x20                          it exists, which wp build --all-targets fills)\n\
+                     --platforms KEYS           The platform keys to release, separated by commas (default: those\n\
+                     \x20                          in main.binaries, otherwise all that the plugin supports)\n\
+                     --dry-run                  Print the steps without carrying them out",
+                    "--version X.Y.Z            要发布的版本\n\
+                     --bump patch|minor|major   在当前版本上提升（默认值：patch）\n\
+                     --artifacts DIR            在其他机器上构建的程序，每个平台标识一个文件，例如\n\
+                     \x20                          macos-arm64 或 windows-x64.exe（默认值：.winc-bin/targets\n\
+                     \x20                          存在时用它，wp build --all-targets 会填充该目录）\n\
+                     --platforms KEYS           要发布的平台标识，用逗号分隔（默认值：main.binaries 里的\n\
+                     \x20                          平台标识，没有时用插件支持的全部平台标识）\n\
+                     --dry-run                  只打印步骤，不执行"
+                ),
             ),
             (
-                "With --yes",
-                "Nothing is asked, so it also pushes and creates the release.",
+                t!("With --yes", "使用 --yes 时"),
+                t!(
+                    "Nothing is asked, so it also pushes and creates the release.",
+                    "不会询问任何问题，所以也会推送并创建 release。"
+                ),
             ),
         ],
     )
@@ -100,14 +123,19 @@ pub fn run(args: &[String]) -> ExitCode {
 fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
     let project = Project::open(args.positionals.first().map(Path::new))?;
     if project.official() {
-        return Err("the official plugins repository has no tag or release per plugin, wp publish pins a commit instead".to_owned());
+        return Err(t!(
+            "the official plugins repository has no tag or release per plugin, wp publish pins a commit instead",
+            "官方插件仓库不为单个插件打标签或创建 release，wp publish 会改为固定一个提交"
+        )
+        .to_owned());
     }
     let repo = Repo::open(&project.folder)?;
     let id = project.id().to_owned();
     steps.section(
-        "Release",
-        &format!(
+        t!("Release", "发布"),
+        &tf!(
             "{} {} in {}",
+            "{} {}，位于 {}",
             project.name(),
             project.version(),
             shown(&project.folder)
@@ -121,7 +149,7 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
         .git(&["rev-parse", "-q", "--verify", &format!("refs/tags/{tag}")])
         .is_ok()
     {
-        return Err(format!("the tag {tag} already exists"));
+        return Err(tf!("the tag {tag} already exists", "标签 {tag} 已存在"));
     }
     let compiled = (["macos", "linux", "windows"].iter()).any(|os| program(&project, os).is_some());
     let keys = if compiled {
@@ -146,12 +174,19 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
 
     let subjects = subjects(&repo, &id, &old)?;
     let bullets: Vec<String> = subjects.iter().map(|line| format!("- {line}")).collect();
-    let version_title = |file: &str| format!("write version {new} into {file}");
+    let version_title = |file: &str| {
+        tf!(
+            "write version {new} into {file}",
+            "把版本 {new} 写入 {file}"
+        )
+    };
     steps.run(&version_title("plugin.json"), &[], false, || {
         let path = project.folder.join("plugin.json");
         let text = read(&path)?;
-        let edited = edit::json_version(&text, &new)
-            .ok_or("plugin.json has no \"version\" string at the top level")?;
+        let edited = edit::json_version(&text, &new).ok_or(t!(
+            "plugin.json has no \"version\" string at the top level",
+            "plugin.json 顶层没有 \"version\" 字符串"
+        ))?;
         write(&path, &edited)
     })?;
     if let Some(cargo) = &cargo {
@@ -161,7 +196,7 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
         if let Some(lock) = cargo.lock.as_ref().filter(|_| cargo.old != new) {
             let command = format!("cargo update -p {} --precise {new}", cargo.name);
             steps.run(
-                &format!("refresh {}", shown(lock)),
+                &tf!("refresh {}", "刷新 {}", shown(lock)),
                 &[command],
                 false,
                 || {
@@ -178,7 +213,10 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
     }
     let changelog = project.folder.join("CHANGELOG.md");
     steps.run(
-        &format!("add the {new} section to CHANGELOG.md"),
+        &tf!(
+            "add the {new} section to CHANGELOG.md",
+            "在 CHANGELOG.md 中添加 {new} 一节"
+        ),
         &bullets,
         false,
         || {
@@ -195,7 +233,7 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
     )?;
     let project = Project::open(Some(&project.folder))?;
 
-    steps.run("run wp check", &[], false, || {
+    steps.run(t!("run wp check", "运行 wp check"), &[], false, || {
         let (report, _) = check::inspect(&project, args.winc().as_deref());
         let errors: Vec<String> = (report.findings().iter())
             .filter(|finding| finding.level == Level::Error)
@@ -207,10 +245,14 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
         if errors.is_empty() {
             Ok(())
         } else {
-            Err(format!("wp check found errors:\n  {}", errors.join("\n  ")))
+            Err(tf!(
+                "wp check found errors:\n  {}",
+                "wp check 发现了错误：\n  {}",
+                errors.join("\n  ")
+            ))
         }
     })?;
-    steps.run("run wp test", &[], false, || {
+    steps.run(t!("run wp test", "运行 wp test"), &[], false, || {
         let report = test::execute(&project, false)?;
         if report.failed() == 0 {
             return Ok(());
@@ -221,7 +263,11 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
                 Some(format!("{}: {detail}", check.name))
             })
             .collect();
-        Err(format!("wp test failed:\n  {}", failed.join("\n  ")))
+        Err(tf!(
+            "wp test failed:\n  {}",
+            "wp test 失败：\n  {}",
+            failed.join("\n  ")
+        ))
     })?;
 
     let mut packed: Vec<Packed> = Vec::new();
@@ -231,7 +277,12 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
             .join(".winc-bin")
             .join(format!("release-{new}"));
         let made = steps.run(
-            &format!("pack {} archives into {}", keys.len(), shown(&out)),
+            &tf!(
+                "pack {} archives into {}",
+                "把 {} 个归档打包到 {}",
+                keys.len(),
+                shown(&out)
+            ),
             &archives,
             false,
             || pack(&project, &targets, &out, &(&owner, &name), &tag, &new),
@@ -255,20 +306,28 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
                 .collect();
             members.push(("platforms", json!(platforms)));
         }
-        steps.run("write main.binaries into plugin.json", &[], false, || {
-            let path = project.folder.join("plugin.json");
-            let text = members
-                .iter()
-                .try_fold(read(&path)?, |text, (key, value)| {
-                    edit::set(&text, &["main", key], value)
-                })?;
-            write(&path, &text)
-        })?;
+        steps.run(
+            t!(
+                "write main.binaries into plugin.json",
+                "把 main.binaries 写入 plugin.json"
+            ),
+            &[],
+            false,
+            || {
+                let path = project.folder.join("plugin.json");
+                let text = members
+                    .iter()
+                    .try_fold(read(&path)?, |text, (key, value)| {
+                        edit::set(&text, &["main", key], value)
+                    })?;
+                write(&path, &text)
+            },
+        )?;
     }
 
     let message = format!("release: {id} {new}");
     let commit = steps.run(
-        &format!("commit \"{message}\""),
+        &tf!("commit \"{message}\"", "提交 \"{message}\""),
         &[format!("git add -A -- {}", pathspec(&repo))],
         false,
         || {
@@ -282,13 +341,16 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
             repo.git(&["rev-parse", "HEAD"])
         },
     )?;
-    steps.run(&format!("tag {tag}"), &[], false, || {
+    steps.run(&tf!("tag {tag}", "创建标签 {tag}"), &[], false, || {
         repo.git(&["tag", &tag]).map(drop)
     })?;
     let default = repo.default_branch()?;
     let reference = format!("refs/tags/{tag}");
     steps.run(
-        "push the commit and the tag to origin",
+        t!(
+            "push the commit and the tag to origin",
+            "把提交和标签推送到 origin"
+        ),
         &[format!("git push origin {default} {reference}")],
         true,
         || {
@@ -332,8 +394,9 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
                 .join(" ")
         );
         release_url = steps.run(
-            &format!(
+            &tf!(
                 "create the GitHub release {tag} with {} archives",
+                "创建 GitHub release {tag}，附带 {} 个归档",
                 keys.len()
             ),
             &[shown_command],
@@ -341,30 +404,36 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
             || gh(&repo.top, &command, None),
         )?;
         steps.run(
-            "download the archives again and compare them",
+            t!(
+                "download the archives again and compare them",
+                "重新下载归档并比对"
+            ),
             &[],
             false,
             || verify(&packed, &repo.top),
         )?;
     }
 
-    steps.section("Done", "");
+    steps.section(t!("Done", "完成"), "");
     if steps.dry_run() {
         steps.say(&format!(
             "  {}",
-            style::dim(&format!(
-                "Dry run, nothing changed. {id} would go from {old} to {new}."
+            style::dim(&tf!(
+                "Dry run, nothing changed. {id} would go from {old} to {new}.",
+                "试运行，没有任何改动。{id} 会从 {old} 升到 {new}。"
             ))
         ));
     } else {
         let commit = commit.clone().unwrap_or_default();
-        steps.say(&format!(
+        steps.say(&tf!(
             "  commit  {}\n  tag     {}",
+            "  提交  {}\n  标签  {}",
             style::code(&commit),
             style::code(&tag)
         ));
-        steps.say(&format!(
+        steps.say(&tf!(
             "\n  Next: register {new} in the registry with {}",
+            "\n  下一步：用 {} 在 Winc Registry 登记 {new}",
             style::code("wp publish")
         ));
     }
@@ -407,16 +476,18 @@ fn ensure_ready(repo: &Repo) -> Result<(), String> {
     if !repo.path.is_empty() {
         let outside = repo.changes(&[".", &format!(":(exclude){}", repo.path)])?;
         if !outside.is_empty() {
-            return Err(format!(
+            return Err(tf!(
                 "the working tree has changes outside the plugin folder, commit or stash them first:\n  {}",
+                "工作区在插件目录之外有改动，请先提交或暂存：\n  {}",
                 outside.join("\n  ")
             ));
         }
     }
     let (branch, default) = (repo.branch()?, repo.default_branch()?);
     if branch != default {
-        return Err(format!(
-            "a release is made on the default branch {default}, and {branch} is checked out"
+        return Err(tf!(
+            "a release is made on the default branch {default}, and {branch} is checked out",
+            "发布要在默认分支 {default} 上进行，而当前检出的是 {branch}"
         ));
     }
     Ok(())
@@ -426,12 +497,21 @@ fn ensure_ready(repo: &Repo) -> Result<(), String> {
 fn next_version(args: &Args, project: &Project) -> Result<Version, String> {
     let current = version::parse(project.version())?;
     let next = match (args.value("version"), args.value("bump")) {
-        (Some(_), Some(_)) => return Err("use --version or --bump, not both".to_owned()),
+        (Some(_), Some(_)) => {
+            return Err(t!(
+                "use --version or --bump, not both",
+                "--version 和 --bump 只能用一个"
+            )
+            .to_owned());
+        }
         (Some(given), None) => version::parse(given)?,
         (None, part) => version::bump(&current, part.unwrap_or("patch"))?,
     };
     if version::compare(&next, &current) != Ordering::Greater {
-        return Err(format!("{next} is not higher than the current {current}"));
+        return Err(tf!(
+            "{next} is not higher than the current {current}",
+            "{next} 不高于当前版本 {current}"
+        ));
     }
     Ok(next)
 }
@@ -476,14 +556,19 @@ fn platforms(args: &Args, project: &Project) -> Result<Vec<String>, String> {
     };
     for key in &given {
         if !archive::KEYS.contains(&key.as_str()) {
-            return Err(format!(
+            return Err(tf!(
                 "\"{key}\" is not a platform key, the keys are {}",
+                "\"{key}\" 不是平台标识，可用的有 {}",
                 archive::KEYS.join(", ")
             ));
         }
     }
     if given.is_empty() {
-        return Err("--platforms names no platform".to_owned());
+        return Err(t!(
+            "--platforms names no platform",
+            "--platforms 没有指定任何平台"
+        )
+        .to_owned());
     }
     Ok(archive::KEYS
         .iter()
@@ -509,8 +594,12 @@ fn targets(
     let mut missing = Vec::new();
     for key in keys {
         let os = archive::platform(key);
-        let program = program(project, os)
-            .ok_or_else(|| format!("main.command has no program in .winc-bin/ for {os}"))?;
+        let program = program(project, os).ok_or_else(|| {
+            tf!(
+                "main.command has no program in .winc-bin/ for {os}",
+                "main.command 里没有 {os} 在 .winc-bin/ 中的程序"
+            )
+        })?;
         let from = if archive::current_key() == Some(key) {
             None
         } else {
@@ -534,16 +623,19 @@ fn targets(
     if given.is_none() && targets.iter().any(|target| target.from.is_some()) {
         steps.say(&format!(
             "  {}",
-            style::dim(
-                "Using the programs in .winc-bin/targets, pass --artifacts DIR to use others."
-            )
+            style::dim(t!(
+                "Using the programs in .winc-bin/targets, pass --artifacts DIR to use others.",
+                "使用 .winc-bin/targets 中的程序，要用其他程序请传入 --artifacts DIR。"
+            ))
         ));
     }
     if !missing.is_empty() {
-        return Err(format!(
+        return Err(tf!(
             "there is no program for {}. Pass --artifacts DIR with one file per key, named after \
              the key (for example macos-arm64 or windows-x64.exe), or limit the release with \
              --platforms",
+            "没有 {} 的程序。请用 --artifacts DIR 指定目录，每个平台标识放一个文件并以标识命名\
+             （例如 macos-arm64 或 windows-x64.exe），或者用 --platforms 缩小发布范围",
             missing.join(", ")
         ));
     }
@@ -616,11 +708,14 @@ fn open_editor(path: &Path) -> Result<(), String> {
     };
     let status = build::shell(&format!("{editor} \"{}\"", path.display()))
         .status()
-        .map_err(|error| format!("cannot run {editor}: {error}"))?;
+        .map_err(|error| tf!("cannot run {editor}: {error}", "无法运行 {editor}：{error}"))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("{editor} failed with {status}"))
+        Err(tf!(
+            "{editor} failed with {status}",
+            "{editor} 失败，状态为 {status}"
+        ))
     }
 }
 
@@ -639,7 +734,9 @@ fn pack(
     for target in targets {
         let from = match &target.from {
             Some(path) => path.clone(),
-            None => built.clone().ok_or("the build made no program")?,
+            None => built
+                .clone()
+                .ok_or(t!("the build made no program", "构建没有生成程序"))?,
         };
         let file_name = format!("{}-{version}-{}.zip", project.id(), target.key);
         let file = out.join(&file_name);
@@ -677,10 +774,17 @@ fn verify(packed: &[Packed], dir: &Path) -> Result<(), String> {
         )
         .and_then(|_| fs::read(&download).map_err(|error| error.to_string()));
         let _ = fs::remove_file(&download);
-        let bytes = result.map_err(|error| format!("cannot download {}: {error}", archive.url))?;
+        let bytes = result.map_err(|error| {
+            tf!(
+                "cannot download {}: {error}",
+                "无法下载 {}：{error}",
+                archive.url
+            )
+        })?;
         if bytes.len() as u64 != archive.size || archive::sha256(&bytes) != archive.sha256 {
-            return Err(format!(
+            return Err(tf!(
                 "{} does not match the archive that was uploaded (size {}, SHA-256 {})",
+                "{} 与上传的归档不一致（大小 {}，SHA-256 {}）",
                 archive.url,
                 bytes.len(),
                 archive::sha256(&bytes)

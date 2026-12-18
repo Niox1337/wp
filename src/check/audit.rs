@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use crate::lang::{t, tf};
 use crate::project::Project;
 
 /// One permission of the manifest.
@@ -54,23 +55,57 @@ fn describe(value: &Value, starts: &[Start], code: bool) -> Permission {
     let (allows, dialog, narrower) = match kind {
         Some("process") => process(value, starts),
         Some("file") if value.get("scope").and_then(Value::as_str) == Some("all") => (
-            "Reading and writing every file the user can reach, on this machine and on the workspace host".to_owned(),
-            "Read and write all accessible files locally and on the workspace SSH host".to_owned(),
-            Some("Use \"file\" instead, which covers only the workspace folder, unless the plugin needs files outside it".to_owned()),
+            t!(
+                "Reading and writing every file the user can reach, on this machine and on the workspace host",
+                "读写用户能访问的所有文件，包括本机和工作区主机上的"
+            )
+            .to_owned(),
+            t!(
+                "Read and write all accessible files locally and on the workspace SSH host",
+                "读写本机和工作区 SSH 主机上所有可访问的文件"
+            )
+            .to_owned(),
+            Some(
+                t!(
+                    "Use \"file\" instead, which covers only the workspace folder, unless the plugin needs files outside it",
+                    "改用只覆盖工作区目录的 \"file\"，除非插件需要访问工作区以外的文件"
+                )
+                .to_owned(),
+            ),
         ),
         Some("file") => (
-            "Reading and writing files inside the workspace folder".to_owned(),
-            "Read and write files in the workspace folder".to_owned(),
+            t!(
+                "Reading and writing files inside the workspace folder",
+                "读写工作区目录内的文件"
+            )
+            .to_owned(),
+            t!(
+                "Read and write files in the workspace folder",
+                "读写工作区目录内的文件"
+            )
+            .to_owned(),
             None,
         ),
         Some("edit") => (
-            "Changing text files of the workspace through the editor".to_owned(),
-            "Change files in this workspace".to_owned(),
+            t!(
+                "Changing text files of the workspace through the editor",
+                "通过编辑器修改工作区内的文本文件"
+            )
+            .to_owned(),
+            t!(
+                "Change files in this workspace",
+                "修改工作区内的文件"
+            )
+            .to_owned(),
             None,
         ),
         _ => (
-            "Unknown, Winc rejects a manifest with a permission it does not recognize".to_owned(),
-            "None".to_owned(),
+            t!(
+                "Unknown, Winc rejects a manifest with a permission it does not recognize",
+                "未知权限，Winc 会拒绝含有无法识别的权限的清单"
+            )
+            .to_owned(),
+            t!("None", "无").to_owned(),
             None,
         ),
     };
@@ -80,7 +115,13 @@ fn describe(value: &Value, starts: &[Start], code: bool) -> Permission {
         allows,
         dialog,
         narrower: if unused {
-            Some("Remove it, file and edit only apply to code plugins".to_owned())
+            Some(
+                t!(
+                    "Remove it, file and edit only apply to code plugins",
+                    "删除它，file 和 edit 只适用于代码插件"
+                )
+                .to_owned(),
+            )
         } else {
             narrower
         },
@@ -99,14 +140,19 @@ fn process(value: &Value, starts: &[Start]) -> (String, String, Option<String>) 
                 .iter()
                 .map(|program| format!("{{ \"kind\": \"process\", \"command\": \"{program}\" }}"))
                 .collect();
-            format!(
+            tf!(
                 "Every program is named in the manifest, so declare only {}",
+                "清单启动的程序都是明确的程序名，所以只需声明 {}",
                 list.join(", ")
             )
         });
         return (
-            "Starting any program, with any arguments".to_owned(),
-            "Start programs".to_owned(),
+            t!(
+                "Starting any program, with any arguments",
+                "以任意参数启动任意程序"
+            )
+            .to_owned(),
+            t!("Start programs", "启动程序").to_owned(),
             narrower,
         );
     };
@@ -117,7 +163,7 @@ fn process(value: &Value, starts: &[Start]) -> (String, String, Option<String>) 
             .map(str::to_owned)
             .collect()
     });
-    let place = |word: &str| word.replace("${plugin:dir}", "<plugin folder>");
+    let place = |word: &str| word.replace("${plugin:dir}", t!("<plugin folder>", "<插件目录>"));
     let shown = |word: &str| {
         let word = place(word);
         if word
@@ -145,14 +191,19 @@ fn process(value: &Value, starts: &[Start]) -> (String, String, Option<String>) 
                         .any(|arg| arg.contains("${setting:") || arg.contains("${input:"))
             });
         let narrower = fixed.map(|fixed| {
-            format!(
+            tf!(
                 "The manifest always passes the same arguments, so declare {}",
+                "清单总是传入相同的参数，所以可以声明 {}",
                 json!({ "kind": "process", "command": program, "args": fixed })
             )
         });
         return (
-            format!("Starting {} with any arguments", place(program)),
-            format!("Start {}", shown(program)),
+            tf!(
+                "Starting {} with any arguments",
+                "以任意参数启动 {}",
+                place(program)
+            ),
+            tf!("Start {}", "启动 {}", shown(program)),
             narrower,
         );
     };
@@ -161,11 +212,12 @@ fn process(value: &Value, starts: &[Start]) -> (String, String, Option<String>) 
         .map(shown)
         .collect();
     (
-        format!(
+        tf!(
             "Starting {} without a shell, with arguments that begin with the listed ones",
+            "不经过 shell 启动 {}，参数以列出的参数开头",
             place(program)
         ),
-        format!("Start {}", words.join(" ")),
+        tf!("Start {}", "启动 {}", words.join(" ")),
         None,
     )
 }

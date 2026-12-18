@@ -23,7 +23,7 @@ pub fn render(plugin: &Plugin, directory: &str) -> String {
         text.push_str(&protocol());
     }
     text.push_str("\n## Try it in Winc\n\n");
-    for (index, step) in try_steps(plugin, ".").iter().enumerate() {
+    for (index, (step, _)) in try_steps(plugin, ".").iter().enumerate() {
         text.push_str(&format!("{}. {step}\n", index + 1));
     }
     text.push_str(&format!(
@@ -203,87 +203,128 @@ pub fn publish(plugin: &Plugin, directory: &str) -> String {
     text
 }
 
+/// A step in English and in Chinese.
+pub type Step = (String, String);
+
 /// The steps to load the plugin in Winc and see it work. `folder` is the plugin folder as the
 /// user should type it.
-pub fn try_steps(plugin: &Plugin, folder: &str) -> Vec<String> {
+pub fn try_steps(plugin: &Plugin, folder: &str) -> Vec<Step> {
     let mut steps = Vec::new();
     if let Kind::Code(code) = &plugin.kind
         && code.built()
     {
         steps.push(if code.runtime == Runtime::Other {
-            format!(
-                "Build your program into `{folder}/.winc-bin/{}`, where the manifest points. \
-                 `wp build {folder}` runs the build command that `wp.toml` names for the plugin.",
-                plugin.crate_name()
+            let name = plugin.crate_name();
+            (
+                format!(
+                    "Build your program into `{folder}/.winc-bin/{name}`, where the manifest points. \
+                     `wp build {folder}` runs the build command that `wp.toml` names for the plugin."
+                ),
+                format!(
+                    "把程序构建到 `{folder}/.winc-bin/{name}`，清单指向的就是这里。\
+                     `wp build {folder}` 会运行 `wp.toml` 为此插件指定的构建命令。"
+                ),
             )
         } else {
-            format!(
-                "Build the process with `wp build {folder}`. It runs the build of the project and \
-                 puts the program in `{folder}/.winc-bin/`, where the manifest points."
+            (
+                format!(
+                    "Build the process with `wp build {folder}`. It runs the build of the project and \
+                     puts the program in `{folder}/.winc-bin/`, where the manifest points."
+                ),
+                format!(
+                    "用 `wp build {folder}` 构建进程。它会运行项目的构建，\
+                     并把程序放进 `{folder}/.winc-bin/`，清单指向的就是这里。"
+                ),
             )
         });
     }
-    steps.push(format!(
-        "Check the manifest: `winc plugin check {folder}`. It reports every problem with its line."
+    steps.push((
+        format!(
+            "Check the manifest: `winc plugin check {folder}`. It reports every problem with its line."
+        ),
+        format!("检查清单：`winc plugin check {folder}`。它会报告每个问题及其所在行。"),
     ));
-    steps.push(
+    steps.push((
         "In Winc, open Settings → Plugins, choose \"Load Development Plugin\" in the \"Add \
          Plugin\" menu and pick this folder."
             .to_owned(),
-    );
-    steps.push(
+        "在 Winc 中打开「设置 → 插件」，在「添加插件」菜单里选择「加载开发插件」，然后选中这个目录。"
+            .to_owned(),
+    ));
+    steps.push((
         "Turn the plugin on. Winc lists the permissions from the manifest for you to approve."
             .to_owned(),
-    );
+        "启用插件。Winc 会列出清单里的权限，供你批准。".to_owned(),
+    ));
     steps.extend(use_steps(plugin));
     steps
 }
 
 /// How to see the plugin's contributions once it is on.
-fn use_steps(plugin: &Plugin) -> Vec<String> {
+fn use_steps(plugin: &Plugin) -> Vec<Step> {
     match &plugin.kind {
         Kind::Declarative(declarative) => declarative_use(declarative),
         Kind::Code(code) => code_use(code, &plugin.name),
     }
 }
 
-fn declarative_use(declarative: &Declarative) -> Vec<String> {
+fn declarative_use(declarative: &Declarative) -> Vec<Step> {
     let mut steps = Vec::new();
     if let Some(command) = &declarative.command {
-        let mut ways = vec![format!("\"{}\" in the command palette", command.title)];
+        let mut ways = vec![(
+            format!("\"{}\" in the command palette", command.title),
+            format!("命令面板里的「{}」", command.title),
+        )];
         if let Some(bar) = command.bar {
-            let bar = match bar {
-                Bar::Toolbar => "the play button on the plugin toolbar below the tab bar",
-                Bar::Tabs => "the play button at the right end of the tab bar",
-                Bar::Status => "the play button on the status bar",
+            let (english, chinese) = match bar {
+                Bar::Toolbar => (
+                    "the play button on the plugin toolbar below the tab bar",
+                    "标签栏下方插件工具栏上的播放按钮",
+                ),
+                Bar::Tabs => (
+                    "the play button at the right end of the tab bar",
+                    "标签栏右端的播放按钮",
+                ),
+                Bar::Status => ("the play button on the status bar", "状态栏上的播放按钮"),
             };
-            ways.push(bar.to_owned());
+            ways.push((english.to_owned(), chinese.to_owned()));
         }
         if let Some(key) = &command.key {
-            ways.push(format!("`{key}`"));
+            ways.push((format!("`{key}`"), format!("`{key}`")));
         }
-        steps.push(format!("Run the command with {}.", ways.join(" or ")));
+        let (english, chinese): (Vec<String>, Vec<String>) = ways.into_iter().unzip();
+        steps.push((
+            format!("Run the command with {}.", english.join(" or ")),
+            format!("运行命令的方式：{}。", chinese.join("、")),
+        ));
     }
     if let Some(language) = &declarative.snippets {
-        let target = if language == "*" {
-            "any file".to_owned()
+        let (english, chinese) = if language == "*" {
+            ("any file".to_owned(), "任意文件".to_owned())
         } else {
-            format!("a {language} file")
+            (format!("a {language} file"), format!(" {language} 文件"))
         };
-        steps.push(format!(
-            "Type `hello` in {target} and pick the snippet from the list."
+        steps.push((
+            format!("Type `hello` in {english} and pick the snippet from the list."),
+            format!("在{chinese}里输入 `hello`，然后从列表里选择代码片段。"),
         ));
     }
     if let Some(tool) = &declarative.formatter {
-        steps.push(format!(
-            "Format a {} file with \"Format Document\".",
-            tool.language
+        steps.push((
+            format!("Format a {} file with \"Format Document\".", tool.language),
+            format!("用「格式化文档」格式化 {} 文件。", tool.language),
         ));
     }
     if let Some(tool) = &declarative.language_server {
-        steps.push(format!(
-            "Open a {} file. The language server starts and its status shows in the status bar.",
-            tool.language
+        steps.push((
+            format!(
+                "Open a {} file. The language server starts and its status shows in the status bar.",
+                tool.language
+            ),
+            format!(
+                "打开 {} 文件。语言服务器会启动，它的状态显示在状态栏里。",
+                tool.language
+            ),
         ));
     }
     if let Some(file_type) = &declarative.file_type {
@@ -292,56 +333,83 @@ fn declarative_use(declarative: &Declarative) -> Vec<String> {
             .iter()
             .map(|extension| format!(".{extension}"))
             .collect();
-        steps.push(format!(
-            "Open a {} file. Winc highlights it as {}.",
-            extensions.join(" or "),
-            file_type.language
+        steps.push((
+            format!(
+                "Open a {} file. Winc highlights it as {}.",
+                extensions.join(" or "),
+                file_type.language
+            ),
+            format!(
+                "打开 {} 文件。Winc 会把它高亮为 {}。",
+                extensions.join(" 或 "),
+                file_type.language
+            ),
         ));
     }
     steps
 }
 
-fn code_use(code: &Code, name: &str) -> Vec<String> {
+fn code_use(code: &Code, name: &str) -> Vec<Step> {
+    let step = |english: &str, chinese: &str| (english.to_owned(), chinese.to_owned());
     let mut steps = Vec::new();
     match &code.page {
-        Some(Page::Tab) => steps.push(
-            "Click the layers button at the right end of the tab bar to open the page.".to_owned(),
-        ),
-        Some(Page::Sidebar) => steps.push(
-            "Pick the plugin's list icon in the sidebar's view switcher to show the page."
-                .to_owned(),
-        ),
-        Some(Page::Panel) => steps.push(
-            "Click the plugin's button at the right end of the status bar to show the panel."
-                .to_owned(),
-        ),
-        Some(Page::Preview(languages)) => steps.push(format!(
-            "Open a {} document and choose this plugin in the \"Preview With…\" menu of the \
-             preview control.",
-            languages.join(" or ")
+        Some(Page::Tab) => steps.push(step(
+            "Click the layers button at the right end of the tab bar to open the page.",
+            "点击标签栏右端的图层按钮，打开页面。",
         )),
-        Some(Page::Viewer(patterns)) => steps.push(format!(
-            "Open a file that matches {} from the file tree. It opens in the plugin's page.",
-            patterns.join(" or ")
+        Some(Page::Sidebar) => steps.push(step(
+            "Pick the plugin's list icon in the sidebar's view switcher to show the page.",
+            "在侧边栏的视图切换器里选择插件的列表图标，显示页面。",
+        )),
+        Some(Page::Panel) => steps.push(step(
+            "Click the plugin's button at the right end of the status bar to show the panel.",
+            "点击状态栏右端的插件按钮，显示面板。",
+        )),
+        Some(Page::Preview(languages)) => steps.push((
+            format!(
+                "Open a {} document and choose this plugin in the \"Preview With…\" menu of the \
+                 preview control.",
+                languages.join(" or ")
+            ),
+            format!(
+                "打开 {} 文档，在预览控件的「选择预览方式…」菜单里选择此插件。",
+                languages.join(" 或 ")
+            ),
+        )),
+        Some(Page::Viewer(patterns)) => steps.push((
+            format!(
+                "Open a file that matches {} from the file tree. It opens in the plugin's page.",
+                patterns.join(" or ")
+            ),
+            format!(
+                "在文件树里打开匹配 {} 的文件，它会在插件的页面里打开。",
+                patterns.join(" 或 ")
+            ),
         )),
         None => {}
     }
     if let Some(key) = &code.key {
-        steps.push(format!(
-            "Press `{key}`. The process answers with a notification."
+        steps.push((
+            format!("Press `{key}`. The process answers with a notification."),
+            format!("按下 `{key}`。进程会用一条通知作为回应。"),
         ));
     }
     if !code.documents.is_empty() {
-        steps.push(format!(
-            "Open a matching document, then run \"{name}: Show Output\" in the command \
+        steps.push((
+            format!(
+                "Open a matching document, then run \"{name}: Show Output\" in the command \
                  palette to see the process follow it."
+            ),
+            format!(
+                "打开一个匹配的文档，然后在命令面板里运行「{name}：查看输出」，看进程如何跟随它。"
+            ),
         ));
     }
     if code.completion {
-        steps.push(
-            "Open the completion list in a matching document. It offers `hello` from the process."
-                .to_owned(),
-        );
+        steps.push(step(
+            "Open the completion list in a matching document. It offers `hello` from the process.",
+            "在匹配的文档里打开补全列表，进程会提供 `hello`。",
+        ));
     }
     steps
 }

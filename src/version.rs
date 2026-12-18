@@ -4,9 +4,16 @@ use std::cmp::Ordering;
 
 use semver::{BuildMetadata, Prerelease, Version};
 
+use crate::lang::tf;
+
 /// Parses a SemVer version.
 pub fn parse(text: &str) -> Result<Version, String> {
-    Version::parse(text).map_err(|error| format!("\"{text}\" is not a SemVer version: {error}"))
+    Version::parse(text).map_err(|error| {
+        tf!(
+            "\"{text}\" is not a SemVer version: {error}",
+            "\"{text}\" 不是 SemVer 版本：{error}"
+        )
+    })
 }
 
 /// Orders by SemVer precedence, where build metadata does not count.
@@ -23,8 +30,9 @@ pub fn bump(version: &Version, part: &str) -> Result<Version, String> {
         "minor" => (version.major, version.minor + 1, 0),
         "patch" => (version.major, version.minor, version.patch + 1),
         other => {
-            return Err(format!(
-                "--bump takes patch, minor or major, not \"{other}\""
+            return Err(tf!(
+                "--bump takes patch, minor or major, not \"{other}\"",
+                "--bump 只接受 patch、minor 或 major，不接受 \"{other}\""
             ));
         }
     };

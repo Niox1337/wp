@@ -340,7 +340,7 @@ fn main() -> ExitCode {
             None => {
                 eprintln!(
                     "{} {}",
-                    style::error(t!("error:", "错误：")),
+                    style::error(t!("error:", "错误:")),
                     tf!(
                         "unknown command \"{name}\", run wp --help for the list",
                         "未知命令 \"{name}\"，运行 wp --help 查看列表"

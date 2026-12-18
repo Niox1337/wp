@@ -8,6 +8,7 @@ use toml::Table;
 
 use crate::args::Args;
 use crate::git::Repo;
+use crate::lang::{t, tf};
 use crate::steps::Steps;
 use crate::version;
 
@@ -51,9 +52,10 @@ pub fn read(args: &Args) -> Result<Option<Change>, String> {
         .chain(args.value("author").map(|_| "author"))
         .collect();
     if chosen.len() > 1 {
-        return Err(format!(
+        return Err(tf!(
             "--{} cannot be combined, a run makes one change",
-            chosen.join(" and --")
+            "--{} 不能同时使用，一次运行只做一项改动",
+            chosen.join(t!(" and --", "、--"))
         ));
     }
     let only = chosen.first().copied();
@@ -63,30 +65,45 @@ pub fn read(args: &Args) -> Result<Option<Change>, String> {
         ("review", &["deprecate", "unlist", "activate", "transfer"]),
     ] {
         if args.value(flag).is_some() && !only.is_some_and(|only| with.contains(&only)) {
-            return Err(format!("--{flag} goes with --{}", with.join(", --")));
+            return Err(tf!(
+                "--{flag} goes with --{}",
+                "--{flag} 要和 --{} 一起使用",
+                with.join(t!(", --", " 或 --"))
+            ));
         }
     }
     let valid = |flag: &str, pattern: &str, what: &str| match args.value(flag) {
         Some(value) if !Regex::new(pattern).expect("valid pattern").is_match(value) => {
-            Err(format!("--{flag} {value:?} is not {what}"))
+            Err(format!("--{flag} {value:?} {what}"))
         }
         _ => Ok(()),
     };
     valid(
         "review",
         r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues|pull)/[1-9][0-9]*(#issuecomment-[0-9]+)?$",
-        "the address of a GitHub issue or pull request",
+        t!(
+            "is not the address of a GitHub issue or pull request",
+            "不是 GitHub issue 或 PR 的地址"
+        ),
     )?;
     valid(
         "replacement",
         r"^[a-z0-9_-]+(\.[a-z0-9_-]+)+$",
-        "a plugin id",
+        t!("is not a plugin id", "不是插件 ID"),
     )?;
-    valid("github", r"^[A-Za-z0-9](-?[A-Za-z0-9])*$", "a GitHub login")?;
+    valid(
+        "github",
+        r"^[A-Za-z0-9](-?[A-Za-z0-9])*$",
+        t!("is not a GitHub login", "不是 GitHub 账号名"),
+    )?;
     if args.value("github").is_some_and(|login| login.len() > 39)
         || args.value("review").is_some_and(|url| url.len() > 300)
     {
-        return Err("--github or --review is too long".to_owned());
+        return Err(t!(
+            "--github or --review is too long",
+            "--github 或 --review 太长"
+        )
+        .to_owned());
     }
     Ok(match only {
         Some("deprecate") => Some(Change::Deprecate {
@@ -98,7 +115,11 @@ pub fn read(args: &Args) -> Result<Option<Change>, String> {
         Some("author") => {
             let name = args.value("author").unwrap_or_default();
             if name.trim().is_empty() || name.chars().any(char::is_control) {
-                return Err("--author needs a name without control characters".to_owned());
+                return Err(t!(
+                    "--author needs a name without control characters",
+                    "--author 需要不含控制字符的名称"
+                )
+                .to_owned());
             }
             Some(Change::Credit {
                 name: name.to_owned(),
@@ -117,19 +138,27 @@ pub fn run(
     steps: &mut Steps,
 ) -> Result<Value, String> {
     let Context { repo, id, file, .. } = context;
-    let text = contents(repo, file)?
-        .ok_or_else(|| format!("{id} is not registered, run wp publish to register it"))?;
-    let before: Table = text
-        .parse()
-        .map_err(|error| format!("the registered file is not valid TOML: {error}"))?;
+    let text = contents(repo, file)?.ok_or_else(|| {
+        tf!(
+            "{id} is not registered, run wp publish to register it",
+            "{id} 尚未登记，请运行 wp publish 登记"
+        )
+    })?;
+    let before: Table = text.parse().map_err(|error| {
+        tf!(
+            "the registered file is not valid TOML: {error}",
+            "已登记的文件不是有效的 TOML：{error}"
+        )
+    })?;
     let text = settled(&text);
     let status = before
         .get("status")
         .and_then(toml::Value::as_str)
         .unwrap_or("active");
     if status == "blocked" {
-        return Err(format!(
-            "{id} is blocked, only the maintainers of the registry change a blocked plugin"
+        return Err(tf!(
+            "{id} is blocked, only the maintainers of the registry change a blocked plugin",
+            "{id} 已被封禁，只有 Winc Registry 的维护者能修改被封禁的插件"
         ));
     }
     let review = args.value("review");
@@ -149,12 +178,17 @@ pub fn run(
         edit.notes.push(format!("Review: {url}"));
     }
     if edit.text == text {
-        return Err(format!("the registration of {id} already has this change"));
+        return Err(tf!(
+            "the registration of {id} already has this change",
+            "{id} 的登记已经包含这项改动"
+        ));
     }
-    let after: Table = edit
-        .text
-        .parse()
-        .map_err(|error| format!("the new registration is not valid TOML: {error}"))?;
+    let after: Table = edit.text.parse().map_err(|error| {
+        tf!(
+            "the new registration is not valid TOML: {error}",
+            "新的登记不是有效的 TOML：{error}"
+        )
+    })?;
     rules(id, &after)?;
     edit.checks.push(format!(
         "`{file}` is valid TOML and meets the status, replacement, review and transfer rules of the registry"
@@ -260,8 +294,16 @@ fn unlist(
 
 fn activate(id: &str, text: &str, status: &str, review: Option<&str>) -> Result<Edit, String> {
     match status {
-        "active" => return Err(format!("{id} is active already")),
-        "unlisted" => require(review, "--activate on an unlisted plugin")?,
+        "active" => {
+            return Err(tf!("{id} is active already", "{id} 已经处于 active 状态"));
+        }
+        "unlisted" => require(
+            review,
+            t!(
+                "--activate on an unlisted plugin",
+                "对 unlisted 插件使用 --activate"
+            ),
+        )?,
         _ => {}
     }
     Ok(Edit {
@@ -295,7 +337,7 @@ fn credited(
                 && author.get("github").and_then(toml::Value::as_str) == github
         });
     if listed {
-        return Err(format!("{id} credits {name} already"));
+        return Err(tf!("{id} credits {name} already", "{id} 已经署名了 {name}"));
     }
     let Pinned { source, .. } = pinned(context)?;
     let who = match github {
@@ -344,17 +386,27 @@ fn transferred(
     let number = |key: &str| table.get(key).and_then(toml::Value::as_integer);
     let (Some(owner_id), Some(repository_id)) = (number("owner_id"), number("repository_id"))
     else {
-        return Err(format!("{id} is an official plugin and cannot transfer"));
+        return Err(tf!(
+            "{id} is an official plugin and cannot transfer",
+            "{id} 是官方插件，不能转移"
+        ));
     };
     if official || field("repository") == Some(OFFICIAL) {
-        return Err("a plugin cannot transfer to or from the official repository".to_owned());
+        return Err(t!(
+            "a plugin cannot transfer to or from the official repository",
+            "插件不能转移到官方仓库，也不能从官方仓库转出"
+        )
+        .to_owned());
     }
     let old = field("repository").unwrap_or_default();
     let same = i64::try_from(source.owner_id).ok() == Some(owner_id)
         && i64::try_from(source.repository_id).ok() == Some(repository_id);
     if same {
         if old == source.repository {
-            return Err(format!("{id} is registered at {old} already"));
+            return Err(tf!(
+                "{id} is registered at {old} already",
+                "{id} 已经登记在 {old}"
+            ));
         }
         return Ok(Edit {
             text: set(text, "repository", &quoted(&source.repository)),
@@ -368,12 +420,22 @@ fn transferred(
             checks: vec!["the owner id and the repository id match the registration".to_owned()],
         });
     }
-    require(review, "--transfer to another owner or repository")?;
+    require(
+        review,
+        t!(
+            "--transfer to another owner or repository",
+            "转移到另一个所有者或仓库时使用 --transfer"
+        ),
+    )?;
     let new = project.version();
-    let registered = field("version").ok_or("the registered file has no version")?;
+    let registered = field("version").ok_or(t!(
+        "the registered file has no version",
+        "已登记的文件没有 version"
+    ))?;
     if version::compare(&version::parse(new)?, &version::parse(registered)?) != Ordering::Greater {
-        return Err(format!(
-            "a transfer needs a higher version, {new} is not higher than the registered {registered}"
+        return Err(tf!(
+            "a transfer needs a higher version, {new} is not higher than the registered {registered}",
+            "转移需要更高的版本，{new} 不高于已登记的 {registered}"
         ));
     }
     let Verified {
@@ -420,8 +482,9 @@ fn transferred(
 fn require(review: Option<&str>, what: &str) -> Result<(), String> {
     match review {
         Some(_) => Ok(()),
-        None => Err(format!(
-            "{what} needs --review URL, the GitHub issue or pull request that approves the change"
+        None => Err(tf!(
+            "{what} needs --review URL, the GitHub issue or pull request that approves the change",
+            "{what} 需要 --review URL，即批准这项改动的 GitHub issue 或 PR"
         )),
     }
 }
@@ -429,20 +492,34 @@ fn require(review: Option<&str>, what: &str) -> Result<(), String> {
 /// Stops unless `replacement` is registered, active and not blocked.
 fn active(repo: &Repo, id: &str, replacement: &str) -> Result<(), String> {
     if replacement == id {
-        return Err("a plugin cannot be its own replacement".to_owned());
+        return Err(t!(
+            "a plugin cannot be its own replacement",
+            "插件不能作为它自己的替代"
+        )
+        .to_owned());
     }
-    let text = contents(repo, &format!("plugins/{replacement}.toml"))?
-        .ok_or_else(|| format!("the replacement {replacement} is not registered in {REGISTRY}"))?;
-    let table: Table = text
-        .parse()
-        .map_err(|error| format!("the registration of {replacement} is not valid TOML: {error}"))?;
+    let text = contents(repo, &format!("plugins/{replacement}.toml"))?.ok_or_else(|| {
+        tf!(
+            "the replacement {replacement} is not registered in {REGISTRY}",
+            "替代插件 {replacement} 没有在 {REGISTRY} 登记"
+        )
+    })?;
+    let table: Table = text.parse().map_err(|error| {
+        tf!(
+            "the registration of {replacement} is not valid TOML: {error}",
+            "{replacement} 的登记不是有效的 TOML：{error}"
+        )
+    })?;
     let blocked = table
         .get("commit")
         .zip(table.get("blocked_commits").and_then(toml::Value::as_array))
         .is_some_and(|(commit, blocked)| blocked.contains(commit));
     match table.get("status").and_then(toml::Value::as_str) {
         None | Some("active") if !blocked => Ok(()),
-        _ => Err(format!("the replacement {replacement} is not active")),
+        _ => Err(tf!(
+            "the replacement {replacement} is not active",
+            "替代插件 {replacement} 不是 active 状态"
+        )),
     }
 }
 
@@ -452,7 +529,10 @@ fn unused(repo: &Repo, id: &str, status: &str) -> Result<Vec<String>, String> {
     if status != "active" {
         return Ok(Vec::new());
     }
-    let index = contents(repo, "index.json")?.ok_or("the registry has no index.json")?;
+    let index = contents(repo, "index.json")?.ok_or(t!(
+        "the registry has no index.json",
+        "Winc Registry 没有 index.json"
+    ))?;
     let index: Value =
         serde_json::from_str(&index).map_err(|error| format!("index.json: {error}"))?;
     let users: Vec<&str> = index["plugins"]
@@ -463,8 +543,9 @@ fn unused(repo: &Repo, id: &str, status: &str) -> Result<Vec<String>, String> {
         .filter_map(|plugin| plugin["id"].as_str())
         .collect();
     if !users.is_empty() {
-        return Err(format!(
+        return Err(tf!(
             "{id} is the replacement of {}, change that first",
+            "{id} 是 {} 的替代插件，请先修改它们",
             users.join(", ")
         ));
     }
@@ -481,8 +562,9 @@ fn rules(id: &str, table: &Table) -> Result<(), String> {
         .unwrap_or("active");
     let replacement = table.get("replacement").and_then(toml::Value::as_str);
     if replacement.is_some() && (status != "deprecated" || replacement == Some(id)) {
-        return Err(format!(
-            "{id} needs the status deprecated and another plugin as its replacement"
+        return Err(tf!(
+            "{id} needs the status deprecated and another plugin as its replacement",
+            "{id} 需要状态为 deprecated，并以另一个插件作为替代"
         ));
     }
     if (status != "active"
@@ -490,7 +572,10 @@ fn rules(id: &str, table: &Table) -> Result<(), String> {
         || table.contains_key("transfer"))
         && !table.contains_key("review")
     {
-        return Err(format!("{id} needs a review link, pass --review URL"));
+        return Err(tf!(
+            "{id} needs a review link, pass --review URL",
+            "{id} 需要审查链接，请传入 --review URL"
+        ));
     }
     Ok(())
 }

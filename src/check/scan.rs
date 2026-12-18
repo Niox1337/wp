@@ -7,6 +7,7 @@ use std::process::Command;
 use regex::RegexSet;
 
 use super::{Ctx, Level, Report, is_source, read_text};
+use crate::lang::t;
 
 /// Which files a rule looks at.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,8 +26,8 @@ struct Rule {
     scope: Scope,
     /// A regular expression matched against one line.
     pattern: &'static str,
-    /// What was found and why it matters.
-    message: &'static str,
+    /// What was found and why it matters, in English and in Chinese.
+    message: (&'static str, &'static str),
     docs: &'static str,
 }
 
@@ -34,18 +35,42 @@ const SECURITY: &str = "usage/security/#requirements-for-plugin-authors";
 const SHELL: &str = "contributions/commands/#direct-launch";
 const VARIABLES: &str = "manifest/variables/";
 
-const NETWORK: &str = "A network client or socket. A plugin that reaches the network can send what it reads from the workspace elsewhere, so keep it to what the plugin needs and say so in the README";
-const TELEMETRY: &str = "A telemetry or analytics SDK. Collecting usage data without the user asking for it is not allowed in a plugin";
-const DYNAMIC: &str = "Code that is evaluated or loaded at run time. It hides what the plugin does from a reviewer and from the user who approved it";
-const SUBPROCESS: &str = "A subprocess started through a shell. Quoting mistakes turn file names and document text into commands, so pass the program and its arguments separately";
-const OUTSIDE: &str = "A write to an absolute path or the home folder. A plugin should keep its files in the workspace and in its own folder";
-const OBFUSCATED: &str = "Minified or encoded source. A reviewer cannot read it, so publish the readable source and build the minified file from it";
-/// The message of a secret rule: what was found and why it matters.
+const NETWORK: (&str, &str) = (
+    "A network client or socket. A plugin that reaches the network can send what it reads from the workspace elsewhere, so keep it to what the plugin needs and say so in the README",
+    "网络客户端或套接字。能访问网络的插件可以把从工作区读到的内容发送到别处，所以只在插件确实需要时使用，并在 README 里说明",
+);
+const TELEMETRY: (&str, &str) = (
+    "A telemetry or analytics SDK. Collecting usage data without the user asking for it is not allowed in a plugin",
+    "遥测或分析 SDK。插件不允许在用户没有要求的情况下收集使用数据",
+);
+const DYNAMIC: (&str, &str) = (
+    "Code that is evaluated or loaded at run time. It hides what the plugin does from a reviewer and from the user who approved it",
+    "在运行时求值或加载的代码。它让审核者和批准过此插件的用户看不出插件做了什么",
+);
+const SUBPROCESS: (&str, &str) = (
+    "A subprocess started through a shell. Quoting mistakes turn file names and document text into commands, so pass the program and its arguments separately",
+    "通过 shell 启动的子进程。引号写错会让文件名和文档文本变成命令，所以请把程序和参数分开传递",
+);
+const OUTSIDE: (&str, &str) = (
+    "A write to an absolute path or the home folder. A plugin should keep its files in the workspace and in its own folder",
+    "写入绝对路径或主目录。插件应该把文件放在工作区和自己的目录里",
+);
+const OBFUSCATED: (&str, &str) = (
+    "Minified or encoded source. A reviewer cannot read it, so publish the readable source and build the minified file from it",
+    "压缩或编码过的源码。审核者无法阅读，所以请发布可读的源码，再由它构建压缩后的文件",
+);
+/// The message of a secret rule in English and in Chinese: what was found and why it matters.
 macro_rules! secret {
-    ($what:literal) => {
-        concat!(
-            $what,
-            " is committed to the repository. Anyone who can read it can use it, so revoke it and remove it from the history"
+    ($what:literal, $chinese:literal) => {
+        (
+            concat!(
+                $what,
+                " is committed to the repository. Anyone who can read it can use it, so revoke it and remove it from the history"
+            ),
+            concat!(
+                $chinese,
+                "已提交到仓库。任何能读到它的人都能使用它，所以请撤销它，并把它从历史记录中删除"
+            ),
         )
     };
 }
@@ -57,7 +82,10 @@ const RULES: &[Rule] = &[
         level: Level::Warning,
         scope: Scope::Manifest,
         pattern: r#""shell"\s*:\s*true"#,
-        message: "A command with shell true runs through the system shell, where quoting mistakes become command injection. Use shell false and args unless the command needs a pipe or a redirection",
+        message: (
+            "A command with shell true runs through the system shell, where quoting mistakes become command injection. Use shell false and args unless the command needs a pipe or a redirection",
+            "shell 为 true 的命令会通过系统 shell 运行，引号写错就会变成命令注入。除非命令需要管道或重定向，否则请使用 shell false 加 args",
+        ),
         docs: SHELL,
     },
     Rule {
@@ -65,7 +93,10 @@ const RULES: &[Rule] = &[
         level: Level::Warning,
         scope: Scope::Manifest,
         pattern: r"\$\{selection:text\}",
-        message: "Selected document text becomes part of a command line, so the content of a document can inject arguments or shell syntax. Send it on standard input with stdin selection instead",
+        message: (
+            "Selected document text becomes part of a command line, so the content of a document can inject arguments or shell syntax. Send it on standard input with stdin selection instead",
+            "选中的文档文本会成为命令行的一部分，文档内容因此可以注入参数或 shell 语法。请改用 stdin selection，通过标准输入传递",
+        ),
         docs: VARIABLES,
     },
     Rule {
@@ -137,7 +168,7 @@ const RULES: &[Rule] = &[
         level: Level::Error,
         scope: Scope::Tracked,
         pattern: r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----",
-        message: secret!("A private key"),
+        message: secret!("A private key", "私钥"),
         docs: SECURITY,
     },
     Rule {
@@ -145,7 +176,7 @@ const RULES: &[Rule] = &[
         level: Level::Error,
         scope: Scope::Tracked,
         pattern: r"\bgh[pousr]_[A-Za-z0-9]{36,255}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b",
-        message: secret!("A GitHub token"),
+        message: secret!("A GitHub token", "GitHub 令牌"),
         docs: SECURITY,
     },
     Rule {
@@ -153,7 +184,7 @@ const RULES: &[Rule] = &[
         level: Level::Error,
         scope: Scope::Tracked,
         pattern: r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
-        message: secret!("An AWS access key"),
+        message: secret!("An AWS access key", "AWS 访问密钥"),
         docs: SECURITY,
     },
     Rule {
@@ -161,7 +192,7 @@ const RULES: &[Rule] = &[
         level: Level::Error,
         scope: Scope::Tracked,
         pattern: r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b",
-        message: secret!("A Slack token"),
+        message: secret!("A Slack token", "Slack 令牌"),
         docs: SECURITY,
     },
     Rule {
@@ -169,7 +200,7 @@ const RULES: &[Rule] = &[
         level: Level::Error,
         scope: Scope::Tracked,
         pattern: r"\bsk-(?:proj-|live-|ant-)?[A-Za-z0-9_-]{20,}\b|\bAIza[0-9A-Za-z_-]{35}\b|\b[sr]k_live_[0-9A-Za-z]{20,}\b|\bnpm_[A-Za-z0-9]{36}\b|\bhf_[A-Za-z0-9]{34,}\b",
-        message: secret!("An API key or token"),
+        message: secret!("An API key or token", "API 密钥或令牌"),
         docs: SECURITY,
     },
 ];
@@ -213,7 +244,7 @@ impl Ruleset {
 pub fn run(ctx: &Ctx, report: &mut Report) {
     let add = |report: &mut Report, rule: &Rule, file: &str, line: usize| {
         report
-            .add(rule.level, rule.code, rule.message)
+            .add(rule.level, rule.code, t!(rule.message.0, rule.message.1))
             .at(file, Some(line))
             .docs(rule.docs);
     };
@@ -233,7 +264,11 @@ pub fn run(ctx: &Ctx, report: &mut Report) {
         if let Some(line) = text.lines().position(|line| line.len() > MAX_LINE) {
             seen.insert("source.obfuscated");
             report
-                .add(Level::Warning, "source.obfuscated", OBFUSCATED)
+                .add(
+                    Level::Warning,
+                    "source.obfuscated",
+                    t!(OBFUSCATED.0, OBFUSCATED.1),
+                )
                 .at(&entry.path, Some(line + 1))
                 .docs(SECURITY);
         }

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::args::{self, Args, Spec};
 use crate::build::shown;
+use crate::lang::{t, tf};
 use crate::project::{Project, strip_jsonc};
 use crate::steps::Steps;
 use crate::{edit, style, winc};
@@ -31,13 +32,20 @@ pub const UNLINK: Spec = Spec {
 fn link_help() -> String {
     args::help(
         "wp link",
-        "load the plugin as a development plugin in your own Winc",
+        t!(
+            "load the plugin as a development plugin in your own Winc",
+            "把插件作为开发插件加载到你自己的 Winc 中"
+        ),
         LINK.usage,
         &[(
-            "What it does",
-            "Adds the plugin folder to plugins.dev in the config.json of your own Winc and asks first. It\n\
-             never approves permissions and never turns plugins on. When the Plugins module is off it says where\n\
-             to turn it on. Does nothing when the folder is already there.",
+            t!("What it does", "功能"),
+            t!(
+                "Adds the plugin folder to plugins.dev in the config.json of your own Winc and asks first. It\n\
+                 never approves permissions and never turns plugins on. When the Plugins module is off it says where\n\
+                 to turn it on. Does nothing when the folder is already there.",
+                "把插件目录添加到你自己的 Winc 的 config.json 中的 plugins.dev，添加前会先询问。它从不批准权限，\n\
+                 也从不启用插件。插件模块关闭时，它会告诉你在哪里打开。目录已在其中时什么也不做。"
+            ),
         )],
     )
 }
@@ -45,12 +53,19 @@ fn link_help() -> String {
 fn unlink_help() -> String {
     args::help(
         "wp unlink",
-        "remove the plugin from the development plugins of your own Winc",
+        t!(
+            "remove the plugin from the development plugins of your own Winc",
+            "把插件从你自己的 Winc 的开发插件中移除"
+        ),
         UNLINK.usage,
         &[(
-            "What it does",
-            "Removes the plugin folder from plugins.dev in the config.json of your own Winc and asks first.\n\
-             Does nothing when the folder is not there.",
+            t!("What it does", "功能"),
+            t!(
+                "Removes the plugin folder from plugins.dev in the config.json of your own Winc and asks first.\n\
+                 Does nothing when the folder is not there.",
+                "从你自己的 Winc 的 config.json 中的 plugins.dev 移除插件目录，移除前会先询问。\n\
+                 目录不在其中时什么也不做。"
+            ),
         )],
     )
 }
@@ -71,12 +86,19 @@ pub fn run(args: &[String], link: bool) -> ExitCode {
 fn change(args: &Args, steps: &mut Steps, link: bool) -> Result<Value, String> {
     let project = Project::open(args.positionals.first().map(Path::new))?;
     let winc = winc::find(args.winc().as_deref()).ok();
-    let file = winc::config_file(winc.as_deref())
-        .ok_or("cannot find the config folder of Winc, HOME is not set")?;
+    let file = winc::config_file(winc.as_deref()).ok_or(t!(
+        "cannot find the config folder of Winc, HOME is not set",
+        "找不到 Winc 的配置目录，HOME 未设置"
+    ))?;
     steps.section(
-        if link { "Link" } else { "Unlink" },
-        &format!(
+        if link {
+            t!("Link", "链接")
+        } else {
+            t!("Unlink", "取消链接")
+        },
+        &tf!(
             "{} {} in {}",
+            "{} {} 位于 {}",
             project.name(),
             project.version(),
             shown(&project.folder)
@@ -115,15 +137,19 @@ fn change(args: &Args, steps: &mut Steps, link: bool) -> Result<Value, String> {
         None
     };
     let Some(edited) = edited else {
-        steps.say(&format!(
-            "  {}",
-            style::dim(&format!(
-                "Nothing to change, {} is {} plugins.dev in {}.",
-                shown(&project.folder),
-                if link { "already in" } else { "not in" },
-                file.display()
-            ))
-        ));
+        let (folder, config) = (shown(&project.folder), file.display());
+        let message = if link {
+            tf!(
+                "Nothing to change, {folder} is already in plugins.dev in {config}.",
+                "无需更改，{folder} 已在 {config} 的 plugins.dev 中。"
+            )
+        } else {
+            tf!(
+                "Nothing to change, {folder} is not in plugins.dev in {config}.",
+                "无需更改，{folder} 不在 {config} 的 plugins.dev 中。"
+            )
+        };
+        steps.say(&format!("  {}", style::dim(&message)));
         return Ok(json!({ "plugin": project.id(), "config": file, "changed": false }));
     };
     steps.say(&format!("  {}", style::code(&file.display().to_string())));
@@ -133,28 +159,44 @@ fn change(args: &Args, steps: &mut Steps, link: bool) -> Result<Value, String> {
         style::error("-")
     };
     steps.say(&format!("  {mark} plugins.dev \"{folder}\""));
-    if !steps.ask("Write this change?")? {
-        return Err(format!("you declined to change {}", file.display()));
+    if !steps.ask(t!("Write this change?", "写入这项更改？"))? {
+        return Err(tf!(
+            "you declined to change {}",
+            "你拒绝了对 {} 的更改",
+            file.display()
+        ));
     }
     write(&file, &edited)?;
     let title = if link {
-        format!("add {} to plugins.dev", shown(&project.folder))
+        tf!(
+            "add {} to plugins.dev",
+            "把 {} 添加到 plugins.dev",
+            shown(&project.folder)
+        )
     } else {
-        format!("remove {} from plugins.dev", shown(&project.folder))
+        tf!(
+            "remove {} from plugins.dev",
+            "把 {} 从 plugins.dev 中移除",
+            shown(&project.folder)
+        )
     };
     steps.done(&title);
     if link && !enabled {
         steps.say(&format!(
             "  {}",
-            style::dim("The Plugins module is off. Turn it on in Settings, Modules, Plugins.")
+            style::dim(t!(
+                "The Plugins module is off. Turn it on in Settings, Modules, Plugins.",
+                "插件模块已关闭。请在「设置」「模块」「插件」中打开它。"
+            ))
         ));
     }
     if link {
         steps.say(&format!(
             "  {}",
-            style::dim(
-                "Turn the plugin on in the plugin settings and approve its permissions there."
-            )
+            style::dim(t!(
+                "Turn the plugin on in the plugin settings and approve its permissions there.",
+                "请在插件设置中启用插件，并在那里批准它的权限。"
+            ))
         ));
     }
     Ok(json!({

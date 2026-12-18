@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::args::{self, Args, Spec};
 use crate::check::rules::{LOCALE_TAG, references, unused};
 use crate::check::{Ctx, context};
+use crate::lang::{t, tf};
 use crate::project::{Project, strip_jsonc};
 use crate::steps::Steps;
 use crate::{edit, style};
@@ -34,25 +35,42 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp locale",
-        "list, add, fill, prune, export and import the languages of a plugin",
+        t!(
+            "list, add, fill, prune, export and import the languages of a plugin",
+            "列出、添加、补全、清理、导出和导入插件的语言"
+        ),
         SPEC.usage,
         &[
             (
-                "What it does",
-                "Without a flag, lists the languages in locales/ with the keys each one lacks compared with\n\
-                 en-US.json and the keys that neither the manifest nor a source file uses.",
+                t!("What it does", "功能"),
+                t!(
+                    "Without a flag, lists the languages in locales/ with the keys each one lacks compared with\n\
+                     en-US.json and the keys that neither the manifest nor a source file uses.",
+                    "不带选项时，列出 locales/ 中的语言，以及每种语言相比 en-US.json 缺少的键，\n\
+                     和清单与源文件都没有用到的键。"
+                ),
             ),
             (
-                "Flags",
-                "--add TAG        Create locales/TAG.json with every key of en-US.json and its English text.\n\
-                 \x20                 Fails when the file exists\n\
-                 --sync           Add the missing keys to every language with their English text and report\n\
-                 \x20                 the unused keys\n\
-                 --prune          Remove the unused keys from every language after asking\n\
-                 --export FILE    Write a CSV file with a row for each key of en-US.json and a column for\n\
-                 \x20                 en-US and every other language\n\
-                 --import FILE    Write the cells of such a file back. Only languages and keys that exist\n\
-                 \x20                 are written and the rest is reported. An empty cell changes nothing",
+                t!("Flags", "本命令的选项"),
+                t!(
+                    "--add TAG        Create locales/TAG.json with every key of en-US.json and its English text.\n\
+                     \x20                 Fails when the file exists\n\
+                     --sync           Add the missing keys to every language with their English text and report\n\
+                     \x20                 the unused keys\n\
+                     --prune          Remove the unused keys from every language after asking\n\
+                     --export FILE    Write a CSV file with a row for each key of en-US.json and a column for\n\
+                     \x20                 en-US and every other language\n\
+                     --import FILE    Write the cells of such a file back. Only languages and keys that exist\n\
+                     \x20                 are written and the rest is reported. An empty cell changes nothing",
+                    "--add TAG        创建 locales/TAG.json，包含 en-US.json 的每个键和对应的英文文本。\n\
+                     \x20                文件已存在时会失败\n\
+                     --sync           把缺少的键连同英文文本加到每种语言里，并报告未使用的键\n\
+                     --prune          在询问后从每种语言里删除未使用的键\n\
+                     --export FILE    写出一个 CSV 文件，en-US.json 的每个键占一行，en-US 和其他每种\n\
+                     \x20                语言各占一列\n\
+                     --import FILE    把这种文件里的单元格写回去。只写入已有的语言和键，其余的会报告出来。\n\
+                     \x20                空单元格不会改动任何内容"
+                ),
             ),
         ],
     )
@@ -109,7 +127,11 @@ fn work(args: &Args, project: &Project) -> Result<Output, String> {
         args.value("import").is_some(),
     ];
     if modes.iter().filter(|mode| **mode).count() > 1 {
-        return Err("give only one of --add, --sync or --prune, --export and --import".to_owned());
+        return Err(t!(
+            "give only one of --add, --sync or --prune, --export and --import",
+            "--add、--sync（或 --prune）、--export 和 --import 只能用其中一个"
+        )
+        .to_owned());
     }
     if let Some(tag) = args.value("add") {
         return add(project, tag);
@@ -151,7 +173,13 @@ fn load(ctx: &Ctx) -> Result<Vec<Language>, String> {
                     .map(|(key, text)| Some((key.clone(), text.as_str()?.to_owned())))
                     .collect()
             })
-            .ok_or_else(|| format!("{}: the file must be an object of text", entry.path))?;
+            .ok_or_else(|| {
+                tf!(
+                    "{}: the file must be an object of text",
+                    "{}：文件必须是由文本组成的对象",
+                    entry.path
+                )
+            })?;
         languages.push(Language {
             tag: tag.to_owned(),
             path: entry.path.clone(),
@@ -160,7 +188,10 @@ fn load(ctx: &Ctx) -> Result<Vec<Language>, String> {
         });
     }
     if !languages.iter().any(|language| language.tag == BASE) {
-        return Err(format!("locales/{BASE}.json does not exist"));
+        return Err(tf!(
+            "locales/{BASE}.json does not exist",
+            "locales/{BASE}.json 不存在"
+        ));
     }
     Ok(languages)
 }
@@ -204,9 +235,14 @@ fn unused_in<'a>(language: &'a Language, unused: &BTreeSet<String>) -> Vec<&'a s
         .collect()
 }
 
-fn counted(count: usize, noun: &str) -> String {
+/// `count` with its noun: the English noun with a plural ending, or the Chinese unit.
+fn counted(count: usize, noun: &str, unit: &str) -> String {
+    let number = style::accent(&count.to_string());
     let plural = if count == 1 { "" } else { "s" };
-    format!("{} {noun}{plural}", style::accent(&count.to_string()))
+    t!(
+        format!("{number} {noun}{plural}"),
+        format!("{number} {unit}")
+    )
 }
 
 fn list(project: &Project, languages: &[Language], unused: &BTreeSet<String>) -> Output {
@@ -218,24 +254,33 @@ fn list(project: &Project, languages: &[Language], unused: &BTreeSet<String>) ->
         let mut line = format!(
             "{}  {}",
             style::bold(&language.tag),
-            counted(language.entries.len(), "key")
+            counted(language.entries.len(), "key", "个键")
         );
         if !missing.is_empty() {
-            line.push_str(&format!(
+            line.push_str(&tf!(
                 "  {} missing",
+                "  缺少 {}",
                 style::accent(&missing.len().to_string())
             ));
         }
         if !unused.is_empty() {
-            line.push_str(&format!(
+            line.push_str(&tf!(
                 "  {} unused",
+                "  未使用 {}",
                 style::accent(&unused.len().to_string())
             ));
         }
         lines.push(line);
-        for (what, keys) in [("missing", &missing), ("unused", &unused)] {
+        for (what, keys) in [
+            (t!("missing", "缺少"), &missing),
+            (t!("unused", "未使用"), &unused),
+        ] {
             if !keys.is_empty() {
-                lines.push(style::dim(&format!("  {what}: {}", keys.join(", "))));
+                lines.push(style::dim(&format!(
+                    "  {what}{}{}",
+                    t!(": ", "："),
+                    keys.join(", ")
+                )));
             }
         }
         found.push(json!({
@@ -246,8 +291,11 @@ fn list(project: &Project, languages: &[Language], unused: &BTreeSet<String>) ->
         }));
     }
     Output {
-        title: "Languages",
-        note: "Compared with en-US.json. Unused keys are used by neither the manifest nor a source file.",
+        title: t!("Languages", "语言"),
+        note: t!(
+            "Compared with en-US.json. Unused keys are used by neither the manifest nor a source file.",
+            "与 en-US.json 比较。未使用的键既没有被清单用到，也没有被源文件用到。"
+        ),
         lines,
         json: json!({ "plugin": project.id(), "languages": found }),
     }
@@ -255,22 +303,29 @@ fn list(project: &Project, languages: &[Language], unused: &BTreeSet<String>) ->
 
 fn add(project: &Project, tag: &str) -> Result<Output, String> {
     if !LOCALE_TAG.is_match(tag) {
-        return Err(format!("{tag} is not a language tag such as zh-CN"));
+        return Err(tf!(
+            "{tag} is not a language tag such as zh-CN",
+            "{tag} 不是语言标签，例如 zh-CN"
+        ));
     }
     let folder = project.folder.join("locales");
     let path = folder.join(format!("{tag}.json"));
     if path.exists() {
-        return Err(format!("locales/{tag}.json already exists"));
+        return Err(tf!(
+            "locales/{tag}.json already exists",
+            "locales/{tag}.json 已存在"
+        ));
     }
     let source = folder.join(format!("{BASE}.json"));
     let text =
         fs::read_to_string(&source).map_err(|error| format!("{}: {error}", source.display()))?;
     fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(Output {
-        title: "Added",
+        title: t!("Added", "已添加"),
         note: "",
-        lines: vec![format!(
-            "locales/{tag}.json with the keys and the English text of {BASE}.json"
+        lines: vec![tf!(
+            "locales/{tag}.json with the keys and the English text of {BASE}.json",
+            "locales/{tag}.json，包含 {BASE}.json 的键和英文文本"
         )],
         json: json!({ "added": format!("locales/{tag}.json") }),
     })
@@ -291,8 +346,11 @@ fn sync(
     if !removals.is_empty() {
         let steps = Steps::new(args);
         steps.section(
-            "Unused keys",
-            "Used by neither the manifest nor a source file, they would be removed.",
+            t!("Unused keys", "未使用的键"),
+            t!(
+                "Used by neither the manifest nor a source file, they would be removed.",
+                "清单和源文件都没有用到它们，它们会被删除。"
+            ),
         );
         for (language, keys) in &removals {
             steps.say(&format!(
@@ -301,8 +359,12 @@ fn sync(
                 keys.join(", ")
             ));
         }
-        if !steps.ask("Remove them?")? {
-            return Err("you declined to remove the unused keys".to_owned());
+        if !steps.ask(t!("Remove them?", "删除它们吗？"))? {
+            return Err(t!(
+                "you declined to remove the unused keys",
+                "你拒绝了删除未使用的键"
+            )
+            .to_owned());
         }
     }
     let base = base(&languages);
@@ -343,23 +405,36 @@ fn sync(
         }
         let mut parts = Vec::new();
         if args.flag("sync") {
-            parts.push(format!("added {}", counted(added.len(), "key")));
+            parts.push(tf!(
+                "added {}",
+                "添加了 {}",
+                counted(added.len(), "key", "个键")
+            ));
         }
         if prune {
-            parts.push(format!("removed {}", counted(stale.len(), "key")));
+            parts.push(tf!(
+                "removed {}",
+                "删除了 {}",
+                counted(stale.len(), "key", "个键")
+            ));
         } else if !left.is_empty() {
-            parts.push(format!(
+            parts.push(tf!(
                 "{} unused and kept: {}",
+                "{} 个未使用的键已保留：{}",
                 left.len(),
                 left.join(", ")
             ));
         }
-        let line = format!("{}  {}", style::bold(&language.tag), parts.join(", "));
+        let line = format!(
+            "{}  {}",
+            style::bold(&language.tag),
+            parts.join(t!(", ", "，"))
+        );
         lines.push(line);
         done.push(json!({ "tag": language.tag, "added": added, "removed": stale, "unused": left }));
     }
     Ok(Output {
-        title: "Synced",
+        title: t!("Synced", "已同步"),
         note: "",
         lines,
         json: json!({ "plugin": project.id(), "languages": done }),
@@ -433,12 +508,13 @@ fn export(languages: &[Language], file: &str) -> Result<Output, String> {
     }
     fs::write(file, text).map_err(|error| format!("{file}: {error}"))?;
     Ok(Output {
-        title: "Exported",
+        title: t!("Exported", "已导出"),
         note: "",
-        lines: vec![format!(
+        lines: vec![tf!(
             "{} in {} to {file}",
-            counted(base.entries.len(), "key"),
-            counted(languages.len(), "language")
+            "{1}共 {0}，写入 {file}",
+            counted(base.entries.len(), "key", "个键"),
+            counted(languages.len(), "language", "种语言")
         )],
         json: json!({ "file": file, "keys": base.entries.len(), "languages": languages.len() }),
     })
@@ -448,7 +524,12 @@ fn import(project: &Project, languages: Vec<Language>, file: &str) -> Result<Out
     let text = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
     let rows = csv_rows(&text);
     let header = rows.first().filter(|row| row[0] == "key");
-    let header = header.ok_or_else(|| format!("{file}: the first column must be named key"))?;
+    let header = header.ok_or_else(|| {
+        tf!(
+            "{file}: the first column must be named key",
+            "{file}：第一列必须命名为 key"
+        )
+    })?;
     let mut lines = Vec::new();
     let mut changed = Vec::new();
     let mut skipped_languages = Vec::new();
@@ -478,27 +559,30 @@ fn import(project: &Project, languages: Vec<Language>, file: &str) -> Result<Out
             let path = project.folder.join(&language.path);
             fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
         }
-        lines.push(format!(
+        lines.push(tf!(
             "{}  changed {}",
+            "{}  修改了 {}",
             style::bold(tag),
-            counted(written.len(), "key")
+            counted(written.len(), "key", "个键")
         ));
         changed.push(json!({ "tag": tag, "changed": written }));
     }
     for tag in &skipped_languages {
-        lines.push(style::dim(&format!(
-            "ignored the column {tag}, there is no locales/{tag}.json"
+        lines.push(style::dim(&tf!(
+            "ignored the column {tag}, there is no locales/{tag}.json",
+            "忽略列 {tag}，不存在 locales/{tag}.json"
         )));
     }
     for skipped in &skipped_keys {
-        lines.push(style::dim(&format!(
+        lines.push(style::dim(&tf!(
             "ignored {} in {}, the file does not have the key",
+            "忽略 {1} 中的 {0}，该文件没有这个键",
             skipped["key"].as_str().unwrap_or_default(),
             skipped["language"].as_str().unwrap_or_default()
         )));
     }
     Ok(Output {
-        title: "Imported",
+        title: t!("Imported", "已导入"),
         note: "",
         lines,
         json: json!({

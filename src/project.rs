@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::lang::{t, tf};
+
 /// The name of the manifest file.
 const MANIFEST: &str = "plugin.json";
 
@@ -39,8 +41,9 @@ impl Project {
         let manifest: Value = serde_json::from_str(&strip_jsonc(&text))
             .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
         if !manifest.is_object() {
-            return Err(format!(
+            return Err(tf!(
                 "{}: the manifest must be a JSON object",
+                "{}: 清单必须是 JSON 对象",
                 manifest_path.display()
             ));
         }
@@ -101,14 +104,18 @@ impl Project {
                 .or_else(|| map.get("default"))
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    self.problem(&format!("main.command has no command for {}", platform()))
+                    self.problem(&tf!(
+                        "main.command has no command for {}",
+                        "main.command 没有适用于 {} 的命令",
+                        platform()
+                    ))
                 })?,
-            _ => return Err(self.problem("main.command is missing")),
+            _ => return Err(self.problem(t!("main.command is missing", "缺少 main.command"))),
         };
         let words = split_command(command)
             .map_err(|error| self.problem(&format!("main.command: {error}")))?;
         if words.is_empty() {
-            return Err(self.problem("main.command is empty"));
+            return Err(self.problem(t!("main.command is empty", "main.command 是空的")));
         }
         let folder = self.folder.to_string_lossy();
         Ok(words
@@ -167,12 +174,14 @@ fn find_plugin() -> Result<PathBuf, String> {
         .collect();
     found.sort();
     match found.len() {
-        0 => Err(format!(
-            "no {MANIFEST} in the current folder or in plugins/*/"
+        0 => Err(tf!(
+            "no {MANIFEST} in the current folder or in plugins/*/",
+            "当前目录和 plugins/*/ 里都没有 {MANIFEST}"
         )),
         1 => Ok(found.remove(0)),
-        _ => Err(format!(
+        _ => Err(tf!(
             "there are several plugins, name one: {}",
+            "有多个插件，请指定一个：{}",
             found
                 .iter()
                 .map(|path| path.display().to_string())
@@ -209,7 +218,9 @@ pub fn split_command(command: &str) -> Result<Vec<String>, String> {
                     match chars.next() {
                         Some('\'') => break,
                         Some(c) => word.push(c),
-                        None => return Err("unclosed single quote".to_owned()),
+                        None => {
+                            return Err(t!("unclosed single quote", "单引号没有闭合").to_owned());
+                        }
                     }
                 }
             }
@@ -222,7 +233,9 @@ pub fn split_command(command: &str) -> Result<Vec<String>, String> {
                             word.extend(chars.next());
                         }
                         Some(c) => word.push(c),
-                        None => return Err("unclosed double quote".to_owned()),
+                        None => {
+                            return Err(t!("unclosed double quote", "双引号没有闭合").to_owned());
+                        }
                     }
                 }
             }

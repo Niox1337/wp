@@ -9,6 +9,7 @@ use zip::ZipArchive;
 
 use super::{Profile, entry, permissions, update_json};
 use crate::build::Built;
+use crate::lang::tf;
 use crate::pack;
 use crate::project::Project;
 
@@ -44,8 +45,9 @@ pub fn run(
             .unwrap_or_default()
     };
     if text("id") != project.id() {
-        return Err(format!(
+        return Err(tf!(
             "{} holds the plugin {}, not {}",
+            "{} 中的插件是 {}，而不是 {}",
             source.display(),
             text("id"),
             project.id()

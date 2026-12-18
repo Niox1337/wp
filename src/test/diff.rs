@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use super::smoke::compact;
+use crate::lang::{t, tf};
 
 /// The most differences that are written out.
 const SHOWN: usize = 5;
@@ -18,7 +19,7 @@ pub fn values(root: &str, expected: &Value, actual: &Value) -> Option<String> {
     let more = found.len().saturating_sub(SHOWN);
     found.truncate(SHOWN);
     if more > 0 {
-        found.push(format!("and {more} more"));
+        found.push(tf!("and {more} more", "还有 {more} 处"));
     }
     Some(found.join("\n"))
 }
@@ -30,19 +31,28 @@ fn walk(at: &str, expected: &Value, actual: &Value, found: &mut Vec<String>) {
                 let at = format!("{at}.{key}");
                 match actual.get(key) {
                     Some(other) => walk(&at, value, other, found),
-                    None => found.push(format!("{at}: expected {}, found nothing", compact(value))),
+                    None => found.push(tf!(
+                        "{at}: expected {}, found nothing",
+                        "{at}：期望 {}，但没有找到",
+                        compact(value)
+                    )),
                 }
             }
             for (key, value) in actual {
                 if !expected.contains_key(key) {
-                    found.push(format!("{at}.{key}: unexpected {}", compact(value)));
+                    found.push(tf!(
+                        "{at}.{key}: unexpected {}",
+                        "{at}.{key}：多出了 {}",
+                        compact(value)
+                    ));
                 }
             }
         }
         (Value::Array(expected), Value::Array(actual)) => {
             if expected.len() != actual.len() {
-                found.push(format!(
+                found.push(tf!(
                     "{at}: expected {} items, found {}",
+                    "{at}：期望 {} 项，实际有 {} 项",
                     expected.len(),
                     actual.len()
                 ));
@@ -51,8 +61,9 @@ fn walk(at: &str, expected: &Value, actual: &Value, found: &mut Vec<String>) {
                 walk(&format!("{at}[{index}]"), expected, actual, found);
             }
         }
-        _ if expected != actual => found.push(format!(
+        _ if expected != actual => found.push(tf!(
             "{at}: expected {}, found {}",
+            "{at}：期望 {}，实际是 {}",
             compact(expected),
             compact(actual)
         )),
@@ -67,16 +78,20 @@ pub fn lines(expected: &str, actual: &str) -> Option<String> {
     let show = |lines: &[&str], at: usize| {
         lines
             .get(at)
-            .map_or("nothing".to_owned(), |line| format!("{line:?}"))
+            .map_or(t!("nothing", "没有内容").to_owned(), |line| {
+                format!("{line:?}")
+            })
     };
     match (0..want.len().max(got.len())).find(|&at| want.get(at) != got.get(at)) {
-        Some(at) => Some(format!(
+        Some(at) => Some(tf!(
             "line {}: expected {}, found {}",
+            "第 {} 行：期望 {}，实际是 {}",
             at + 1,
             show(&want, at),
             show(&got, at)
         )),
-        None => (expected != actual).then(|| "the final line break differs".to_owned()),
+        None => (expected != actual)
+            .then(|| t!("the final line break differs", "末尾的换行不一致").to_owned()),
     }
 }
 

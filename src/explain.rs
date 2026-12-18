@@ -10,6 +10,7 @@ use serde_json::json;
 
 use crate::args::{self, Spec};
 use crate::check::{DOCS, codes::CODES};
+use crate::lang::{t, tf};
 use crate::style;
 
 /// The documentation map and reference pages, written by `scripts/docs.py`.
@@ -28,15 +29,25 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp explain",
-        "say what a term of the plugin docs means, offline",
+        t!(
+            "say what a term of the plugin docs means, offline",
+            "离线解释插件文档中的术语"
+        ),
         SPEC.usage,
         &[(
-            "What it does",
-            "Prints what TERM means with the address of its docs page. TERM is a field of plugin.json such as\n\
-             languageServers, a permission such as process-args or file-all, a code that wp check reports such\n\
-             as registry.id, a protocol error code such as -32602, or a value such as replaceSelection.\n\
-             \n\
-             An unknown term exits with 1 and names the closest matches.",
+            t!("What it does", "功能"),
+            t!(
+                "Prints what TERM means with the address of its docs page. TERM is a field of plugin.json such as\n\
+                 languageServers, a permission such as process-args or file-all, a code that wp check reports such\n\
+                 as registry.id, a protocol error code such as -32602, or a value such as replaceSelection.\n\
+                 \n\
+                 An unknown term exits with 1 and names the closest matches.",
+                "输出 TERM 的含义和它的文档页面地址。TERM 可以是 plugin.json 的字段（如 languageServers），\n\
+                 权限（如 process-args 或 file-all），wp check 报告的代码（如 registry.id），协议错误代码\n\
+                 （如 -32602），或某个取值（如 replaceSelection）。\n\
+                 \n\
+                 未知的术语会以退出码 1 结束，并列出最接近的几个。"
+            ),
         )],
     )
 }
@@ -227,7 +238,10 @@ pub fn run(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     let Some(term) = args.positionals.first() else {
-        return args.fail("name a term to explain, for example registry.id or languageServers");
+        return args.fail(t!(
+            "name a term to explain, for example registry.id or languageServers",
+            "请给出要解释的术语，例如 registry.id 或 languageServers"
+        ));
     };
     let term = term.trim_matches(['`', '"']);
     let found = find(term);
@@ -236,9 +250,12 @@ pub fn run(args: &[String]) -> ExitCode {
         let hint = if near.is_empty() {
             String::new()
         } else {
-            format!(", the closest are {}", near.join(", "))
+            tf!(", the closest are {}", "，最接近的有 {}", near.join(", "))
         };
-        return args.fail(&format!("nothing explains {term}{hint}"));
+        return args.fail(&tf!(
+            "nothing explains {term}{hint}",
+            "没有关于 {term} 的解释{hint}"
+        ));
     }
     if args.flag("json") {
         let matches: Vec<_> = found
@@ -249,7 +266,15 @@ pub fn run(args: &[String]) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     for item in found {
-        style::section(term, &item.kind);
+        let kind = match item.kind.as_str() {
+            "wp check code" => t!("wp check code", "wp check 的检查代码"),
+            "manifest field" => t!("manifest field", "清单字段"),
+            "enumerated value" => t!("enumerated value", "枚举值"),
+            "permission" => t!("permission", "权限"),
+            "protocol error code" => t!("protocol error code", "协议错误代码"),
+            other => other,
+        };
+        style::section(term, kind);
         for line in item.text.lines() {
             println!("  {line}");
         }

@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use crate::args::{self, Args, Spec};
 use crate::build::shown;
 use crate::git::{OFFICIAL, Repo, gh};
+use crate::lang::{t, tf};
 use crate::project::Project;
 use crate::steps::Steps;
 use crate::style;
@@ -47,37 +48,64 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp publish",
-        "register the plugin in Winc Registry, change its registration or show its status",
+        t!(
+            "register the plugin in Winc Registry, change its registration or show its status",
+            "在 Winc Registry 登记插件、修改登记或查看状态"
+        ),
         SPEC.usage,
         &[
             (
-                "What it does",
-                "Needs the plugin in plugins/<folder> of a public GitHub repository, committed and pushed to the\n\
-                 default branch. Runs wp check and wp test, prints the registration file and the pull request,\n\
-                 and asks before it forks the registry and opens the pull request.",
+                t!("What it does", "功能"),
+                t!(
+                    "Needs the plugin in plugins/<folder> of a public GitHub repository, committed and pushed to the\n\
+                     default branch. Runs wp check and wp test, prints the registration file and the pull request,\n\
+                     and asks before it forks the registry and opens the pull request.",
+                    "要求插件位于公开 GitHub 仓库的 plugins/<folder> 中，并且已提交、推送到默认分支。\n\
+                     运行 wp check 和 wp test，打印登记文件和 PR，在 fork Winc Registry\n\
+                     并创建 PR 之前先询问你。"
+                ),
             ),
             (
-                "Flags",
-                "--dry-run         Print the steps without carrying them out\n\
-                 --status          Show the registration and the newest pull request that touches it, and change nothing\n\
-                 --deprecate       Mark the plugin deprecated, so new installations ask for confirmation\n\
-                 --replacement ID  The active plugin that Winc suggests instead of a deprecated one\n\
-                 --unlist          Hide the plugin from the list, installed copies keep running\n\
-                 --activate        List a deprecated or unlisted plugin again\n\
-                 --transfer        Register the repository the plugin lives in now, after a rename or a new owner\n\
-                 --author NAME     Add a public credit to the registration\n\
-                 --github LOGIN    The GitHub account of the credit\n\
-                 --review URL      The GitHub issue or pull request that approves the change",
+                t!("Flags", "本命令的选项"),
+                t!(
+                    "--dry-run         Print the steps without carrying them out\n\
+                     --status          Show the registration and the newest pull request that touches it, and change nothing\n\
+                     --deprecate       Mark the plugin deprecated, so new installations ask for confirmation\n\
+                     --replacement ID  The active plugin that Winc suggests instead of a deprecated one\n\
+                     --unlist          Hide the plugin from the list, installed copies keep running\n\
+                     --activate        List a deprecated or unlisted plugin again\n\
+                     --transfer        Register the repository the plugin lives in now, after a rename or a new owner\n\
+                     --author NAME     Add a public credit to the registration\n\
+                     --github LOGIN    The GitHub account of the credit\n\
+                     --review URL      The GitHub issue or pull request that approves the change",
+                    "--dry-run         只打印步骤，不执行\n\
+                     --status          显示登记和最新一个涉及它的 PR，不做任何改动\n\
+                     --deprecate       把插件标记为已弃用，新安装时会要求确认\n\
+                     --replacement ID  Winc 在插件被弃用时建议改用的 active 插件\n\
+                     --unlist          把插件从列表中隐藏，已安装的副本继续运行\n\
+                     --activate        让已弃用或已隐藏的插件重新出现在列表中\n\
+                     --transfer        在仓库改名或换了所有者之后，登记插件现在所在的仓库\n\
+                     --author NAME     在登记中添加公开署名\n\
+                     --github LOGIN    署名对应的 GitHub 账号\n\
+                     --review URL      批准这项改动的 GitHub issue 或 PR"
+                ),
             ),
             (
-                "Changing a registration",
-                "Each run makes one change and opens one pull request. A status change and a transfer to another\n\
-                 owner need --review. A renamed repository with the same numeric ids only updates the repository.\n\
-                 Blocking is for the maintainers of the registry.",
+                t!("Changing a registration", "修改登记"),
+                t!(
+                    "Each run makes one change and opens one pull request. A status change and a transfer to another\n\
+                     owner need --review. A renamed repository with the same numeric ids only updates the repository.\n\
+                     Blocking is for the maintainers of the registry.",
+                    "每次运行只做一项改动，并创建一个 PR。修改状态和转移给另一个所有者需要 --review。\n\
+                     仓库改名但数字 ID 不变时，只更新仓库地址。封禁只由 Winc Registry 的维护者执行。"
+                ),
             ),
             (
-                "With --yes",
-                "Nothing is asked, so it also opens the pull request.",
+                t!("With --yes", "使用 --yes 时"),
+                t!(
+                    "Nothing is asked, so it also opens the pull request.",
+                    "不会询问任何问题，所以也会创建 PR。"
+                ),
             ),
         ],
     )
@@ -142,9 +170,10 @@ fn publish(args: &Args, steps: &mut Steps) -> Result<Value, String> {
     let id = project.id().to_owned();
     let file = format!("plugins/{id}.toml");
     steps.section(
-        "Publish",
-        &format!(
+        t!("Publish", "登记插件"),
+        &tf!(
             "{} {} in {}",
+            "{} {}，位于 {}",
             project.name(),
             project.version(),
             shown(&project.folder)
@@ -176,8 +205,9 @@ fn pinned(context: &Context) -> Result<Pinned, String> {
     };
     let changes = repo.changes(&[pathspec])?;
     if !changes.is_empty() {
-        return Err(format!(
+        return Err(tf!(
             "the plugin folder has uncommitted changes, commit and push them first:\n  {}",
+            "插件目录有未提交的改动，请先提交并推送：\n  {}",
             changes.join("\n  ")
         ));
     }
@@ -187,10 +217,11 @@ fn pinned(context: &Context) -> Result<Pinned, String> {
     ensure_pushed(repo, &source.default_branch, &head)?;
     let dir = repo.path.strip_prefix("plugins/").unwrap_or_default();
     if dir.is_empty() || dir.contains('/') {
-        return Err(format!(
+        return Err(tf!(
             "the registry needs the plugin at plugins/<folder> in its repository, and it is at {}",
+            "Winc Registry 要求插件位于仓库的 plugins/<folder>，而它位于 {}",
             if repo.path.is_empty() {
-                "the root"
+                t!("the root", "根目录")
             } else {
                 &repo.path
             }
@@ -219,18 +250,21 @@ fn open_pull_request(
         body,
         branch,
     } = proposal;
-    steps.section("Registration", file);
+    steps.section(t!("Registration", "登记内容"), file);
     for line in text.lines() {
         steps.say(&format!("  {line}"));
     }
-    steps.section(&format!("Pull request: {title}"), "");
+    steps.section(&tf!("Pull request: {title}", "PR：{title}"), "");
     for line in body.lines() {
         steps.say(&format!("  {line}"));
     }
 
     let login = user(repo)?["login"]
         .as_str()
-        .ok_or("gh api user did not return a login")?
+        .ok_or(t!(
+            "gh api user did not return a login",
+            "gh api user 没有返回 login"
+        ))?
         .to_owned();
     let fork = format!("{login}/winc-registry");
     let has_fork = fork_exists(repo, &fork)?;
@@ -238,11 +272,17 @@ fn open_pull_request(
     let main = base["default_branch"].as_str().unwrap_or("main").to_owned();
     let tip = api(repo, &format!("repos/{REGISTRY}/git/ref/heads/{main}"))?["object"]["sha"]
         .as_str()
-        .ok_or("the registry has no main branch")?
+        .ok_or(t!(
+            "the registry has no main branch",
+            "Winc Registry 没有 main 分支"
+        ))?
         .to_owned();
     let tree = api(repo, &format!("repos/{REGISTRY}/git/commits/{tip}"))?["tree"]["sha"]
         .as_str()
-        .ok_or("cannot read the tree of the registry")?
+        .ok_or(t!(
+            "cannot read the tree of the registry",
+            "无法读取 Winc Registry 的目录树"
+        ))?
         .to_owned();
 
     let mut commands = Vec::new();
@@ -254,10 +294,14 @@ fn open_pull_request(
             .map(|what| format!("gh api --method POST repos/{fork}/git/{what} --input -")),
     );
     commands.push(format!(
-        "gh pr create --repo {REGISTRY} --head {login}:{branch} --base {main} --title {title:?} --body <the text above>"
+        "gh pr create --repo {REGISTRY} --head {login}:{branch} --base {main} --title {title:?} --body {}",
+        t!("<the text above>", "<上面的内容>")
     ));
     let mut url = None;
-    if steps.approve(&format!("open a pull request in {REGISTRY}"), &commands)? {
+    if steps.approve(
+        &tf!("open a pull request in {REGISTRY}", "在 {REGISTRY} 创建 PR"),
+        &commands,
+    )? {
         if !has_fork {
             steps.run(&format!("fork {REGISTRY}"), &[], false, || {
                 gh(
@@ -269,7 +313,10 @@ fn open_pull_request(
             })?;
         }
         steps.run(
-            &format!("create the branch {branch} in {fork} with {file}"),
+            &tf!(
+                "create the branch {branch} in {fork} with {file}",
+                "在 {fork} 创建分支 {branch} 并写入 {file}"
+            ),
             &[],
             false,
             || {
@@ -284,10 +331,9 @@ fn open_pull_request(
                         .map_err(|error| format!("{path}: {error}"))
                 };
                 let sha = |answer: Value| {
-                    answer["sha"]
-                        .as_str()
-                        .map(str::to_owned)
-                        .ok_or_else(|| "GitHub did not return a sha".to_owned())
+                    answer["sha"].as_str().map(str::to_owned).ok_or_else(|| {
+                        t!("GitHub did not return a sha", "GitHub 没有返回 sha").to_owned()
+                    })
                 };
                 let blob = sha(post(
                     "blobs",
@@ -311,7 +357,7 @@ fn open_pull_request(
                 .map(drop)
             },
         )?;
-        url = steps.run("open the pull request", &[], false, || {
+        url = steps.run(t!("open the pull request", "创建 PR"), &[], false, || {
             gh(
                 &repo.top,
                 &[
@@ -334,12 +380,15 @@ fn open_pull_request(
     }
 
     if let Some(url) = &url {
-        steps.section("Done", "");
+        steps.section(t!("Done", "完成"), "");
         steps.say(&format!("  {}", style::code(url)));
     } else {
         steps.say(&format!(
             "\n  {}",
-            style::dim("Dry run, nothing was created.")
+            style::dim(t!(
+                "Dry run, nothing was created.",
+                "试运行，没有创建任何内容。"
+            ))
         ));
     }
     Ok(url)
@@ -360,15 +409,23 @@ fn user(repo: &Repo) -> Result<Value, String> {
 fn source(repo: &Repo, owner: &str, name: &str) -> Result<Source, String> {
     let info = api(repo, &format!("repos/{owner}/{name}"))?;
     let number = |value: &Value| {
-        value
-            .as_u64()
-            .ok_or_else(|| format!("repos/{owner}/{name} did not return the numeric ids"))
+        value.as_u64().ok_or_else(|| {
+            tf!(
+                "repos/{owner}/{name} did not return the numeric ids",
+                "repos/{owner}/{name} 没有返回数字 ID"
+            )
+        })
     };
     let may = |right: &str| info["permissions"][right] == true;
     Ok(Source {
         repository: info["full_name"]
             .as_str()
-            .ok_or_else(|| format!("repos/{owner}/{name} did not return a name"))?
+            .ok_or_else(|| {
+                tf!(
+                    "repos/{owner}/{name} did not return a name",
+                    "repos/{owner}/{name} 没有返回名称"
+                )
+            })?
             .to_owned(),
         owner_id: number(&info["owner"]["id"])?,
         repository_id: number(&info["id"])?,
@@ -387,8 +444,9 @@ fn source(repo: &Repo, owner: &str, name: &str) -> Result<Source, String> {
 fn ensure_pushed(repo: &Repo, default: &str, head: &str) -> Result<(), String> {
     let branch = repo.branch()?;
     if branch != default {
-        return Err(format!(
-            "the default branch {default} is registered, and {branch} is checked out"
+        return Err(tf!(
+            "the default branch {default} is registered, and {branch} is checked out",
+            "登记的是默认分支 {default}，而当前检出的是 {branch}"
         ));
     }
     let listing = repo.git(&["ls-remote", "origin", &format!("refs/heads/{default}")])?;
@@ -398,8 +456,9 @@ fn ensure_pushed(repo: &Repo, default: &str, head: &str) -> Result<(), String> {
             .git(&["merge-base", "--is-ancestor", head, tip])
             .is_err()
     {
-        return Err(format!(
-            "the commit {head} is not on origin/{default}, push it first"
+        return Err(tf!(
+            "the commit {head} is not on origin/{default}, push it first",
+            "提交 {head} 不在 origin/{default} 上，请先推送"
         ));
     }
     Ok(())
@@ -428,7 +487,10 @@ fn contents(repo: &Repo, path: &str) -> Result<Option<String>, String> {
 fn fork_exists(repo: &Repo, fork: &str) -> Result<bool, String> {
     match api(repo, &format!("repos/{fork}")) {
         Ok(info) if info["fork"] == true && info["parent"]["full_name"] == REGISTRY => Ok(true),
-        Ok(_) => Err(format!("{fork} exists and is not a fork of {REGISTRY}")),
+        Ok(_) => Err(tf!(
+            "{fork} exists and is not a fork of {REGISTRY}",
+            "{fork} 已存在，但不是 {REGISTRY} 的 fork"
+        )),
         Err(error) if error.contains("404") => Ok(false),
         Err(error) => Err(error),
     }
@@ -442,7 +504,10 @@ fn wait_for(repo: &Repo, fork: &str) -> Result<(), String> {
         }
         sleep(Duration::from_secs(2));
     }
-    Err(format!("the fork {fork} did not appear"))
+    Err(tf!(
+        "the fork {fork} did not appear",
+        "fork {fork} 没有出现"
+    ))
 }
 
 /// The row of the pull request table for a plugin that goes from version `before` to `after`.

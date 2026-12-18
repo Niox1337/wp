@@ -4,6 +4,8 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::lang::{t, tf};
+
 /// Runs `program` in `dir` and returns its standard output without the trailing line break.
 /// `input` is written to standard input. A failure carries the standard error of the program.
 pub fn capture(
@@ -26,23 +28,34 @@ pub fn capture(
     let mut child = command.spawn().map_err(|error| {
         if error.kind() == ErrorKind::NotFound {
             match program {
-                "gh" => {
-                    "gh was not found, install GitHub CLI from https://cli.github.com".to_owned()
-                }
-                other => format!("{other} was not found"),
+                "gh" => t!(
+                    "gh was not found, install GitHub CLI from https://cli.github.com",
+                    "找不到 gh，请从 https://cli.github.com 安装 GitHub CLI"
+                )
+                .to_owned(),
+                other => tf!("{other} was not found", "找不到 {other}"),
             }
         } else {
-            format!("cannot run {program}: {error}")
+            tf!(
+                "cannot run {program}: {error}",
+                "无法运行 {program}：{error}"
+            )
         }
     })?;
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-        stdin
-            .write_all(input.as_bytes())
-            .map_err(|error| format!("cannot write to {program}: {error}"))?;
+        stdin.write_all(input.as_bytes()).map_err(|error| {
+            tf!(
+                "cannot write to {program}: {error}",
+                "无法写入 {program}：{error}"
+            )
+        })?;
     }
-    let output = child
-        .wait_with_output()
-        .map_err(|error| format!("cannot run {program}: {error}"))?;
+    let output = child.wait_with_output().map_err(|error| {
+        tf!(
+            "cannot run {program}: {error}",
+            "无法运行 {program}：{error}"
+        )
+    })?;
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);
         let detail = detail.trim();
@@ -51,7 +64,11 @@ pub fn capture(
         } else {
             detail.to_owned()
         };
-        return Err(format!("{program} {} failed: {detail}", args.join(" ")));
+        return Err(tf!(
+            "{program} {} failed: {detail}",
+            "{program} {} 失败：{detail}",
+            args.join(" ")
+        ));
     }
     Ok(String::from_utf8_lossy(&output.stdout)
         .trim_end_matches(['\r', '\n'])
@@ -93,14 +110,27 @@ pub struct Repo {
 impl Repo {
     /// The repository of `folder`, a canonical path.
     pub fn open(folder: &Path) -> Result<Self, String> {
-        let top = capture("git", folder, &["rev-parse", "--show-toplevel"], None)
-            .map_err(|_| format!("{} is not in a git repository", folder.display()))?;
+        let top =
+            capture("git", folder, &["rev-parse", "--show-toplevel"], None).map_err(|_| {
+                tf!(
+                    "{} is not in a git repository",
+                    "{} 不在 git 仓库中",
+                    folder.display()
+                )
+            })?;
         let top = Path::new(&top)
             .canonicalize()
             .map_err(|error| format!("{top}: {error}"))?;
         let path = folder
             .strip_prefix(&top)
-            .map_err(|_| format!("{} is outside {}", folder.display(), top.display()))?
+            .map_err(|_| {
+                tf!(
+                    "{} is outside {}",
+                    "{} 在 {} 之外",
+                    folder.display(),
+                    top.display()
+                )
+            })?
             .components()
             .map(|part| part.as_os_str().to_string_lossy())
             .collect::<Vec<_>>()
@@ -117,14 +147,25 @@ impl Repo {
     pub fn origin(&self) -> Result<(String, String), String> {
         let url = self
             .git(&["config", "--get", "remote.origin.url"])
-            .map_err(|_| "the repository has no remote named origin".to_owned())?;
-        github(&url).ok_or_else(|| format!("origin is {url}, which is not a GitHub repository"))
+            .map_err(|_| {
+                t!(
+                    "the repository has no remote named origin",
+                    "仓库没有名为 origin 的远程仓库"
+                )
+                .to_owned()
+            })?;
+        github(&url).ok_or_else(|| {
+            tf!(
+                "origin is {url}, which is not a GitHub repository",
+                "origin 是 {url}，它不是 GitHub 仓库"
+            )
+        })
     }
 
     /// The branch that is checked out.
     pub fn branch(&self) -> Result<String, String> {
         self.git(&["symbolic-ref", "--short", "HEAD"])
-            .map_err(|_| "HEAD is not on a branch".to_owned())
+            .map_err(|_| t!("HEAD is not on a branch", "HEAD 不在任何分支上").to_owned())
     }
 
     /// The default branch of origin.
@@ -138,7 +179,13 @@ impl Repo {
             .find_map(|line| line.strip_prefix("ref: refs/heads/"))
             .and_then(|rest| rest.split_whitespace().next())
             .map(str::to_owned)
-            .ok_or_else(|| "cannot tell the default branch of origin".to_owned())
+            .ok_or_else(|| {
+                t!(
+                    "cannot tell the default branch of origin",
+                    "无法确定 origin 的默认分支"
+                )
+                .to_owned()
+            })
     }
 
     /// The lines of `git status` for the paths that match `pathspecs`.

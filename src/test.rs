@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use crate::args::{self, Spec};
 use crate::build;
 use crate::ci;
+use crate::lang::{t, tf};
 use crate::project::{Kind, Project};
 use crate::style;
 
@@ -45,94 +46,164 @@ const DEFAULT_BUDGET: Budget = Budget {
 fn help() -> String {
     args::help(
         "wp test",
-        "play Winc for the process of a code plugin and test what the manifest declares",
+        t!(
+            "play Winc for the process of a code plugin and test what the manifest declares",
+            "扮演 Winc 来运行代码插件的进程，并测试清单中声明的内容"
+        ),
         SPEC.usage,
         &[
             (
-                "Smoke run",
-                "The plugin is built like wp build, started, and sent winc/initialize. Then wp opens each\n\
-                 page, waits for its render, checks the nodes, clicks every button and closes the page. It\n\
-                 opens, changes and closes a document and asks for completion when the manifest follows\n\
-                 documents or completes, sends every main: action, answers an unknown request, and asks the\n\
-                 process to exit. Requests of the process for winc/readFile are answered from\n\
-                 tests/<plugin folder>/project when it exists, otherwise from a temporary folder.",
+                t!("Smoke run", "冒烟运行"),
+                t!(
+                    "The plugin is built like wp build, started, and sent winc/initialize. Then wp opens each\n\
+                    page, waits for its render, checks the nodes, clicks every button and closes the page. It\n\
+                    opens, changes and closes a document and asks for completion when the manifest follows\n\
+                    documents or completes, sends every main: action, answers an unknown request, and asks the\n\
+                    process to exit. Requests of the process for winc/readFile are answered from\n\
+                    tests/<plugin folder>/project when it exists, otherwise from a temporary folder.",
+                    "wp 会像 wp build 那样构建插件，启动它，并发送 winc/initialize。然后 wp 打开每个页面，等待它渲染，\n\
+                    检查节点，点击每个按钮，再关闭页面。当清单跟随文档或声明了补全时，wp 还会打开、修改并关闭一个\n\
+                    文档，并请求补全。wp 会发送每个 main: 动作，回答未知请求，并要求进程退出。进程发出的\n\
+                    winc/readFile 请求，在 tests/<插件目录>/project 存在时从中读取，否则从临时目录读取。"
+                ),
             ),
             (
-                "Scenarios",
-                "Every *.json in <repository root>/tests/<plugin folder>/ is a scenario run against a\n\
-                 fresh process after winc/initialize:\n\
-                 \n\
-                 \x20 { \"name\": \"hello\", \"steps\": [\n\
-                 \x20   { \"send\": { \"method\": \"winc/pageOpened\", \"params\": { \"page\": \"main\", \"tab\": 1 } } },\n\
-                 \x20   { \"expect\": { \"method\": \"winc/render\", \"params\": { \"tab\": 1, \"nodes\": \"$any\" } } }\n\
-                 \x20 ] }\n\
-                 \n\
-                 send writes a message (jsonrpc is added when missing). expect takes the next message of the\n\
-                 process and passes when it has every given field, where \"$any\" matches any value and arrays\n\
-                 must match in length. The process gets 5 seconds to send it.",
+                t!("Scenarios", "场景"),
+                t!(
+                    "Every *.json in <repository root>/tests/<plugin folder>/ is a scenario run against a\n\
+                    fresh process after winc/initialize:\n\
+                    \n\
+                    \x20 { \"name\": \"hello\", \"steps\": [\n\
+                    \x20   { \"send\": { \"method\": \"winc/pageOpened\", \"params\": { \"page\": \"main\", \"tab\": 1 } } },\n\
+                    \x20   { \"expect\": { \"method\": \"winc/render\", \"params\": { \"tab\": 1, \"nodes\": \"$any\" } } }\n\
+                    \x20 ] }\n\
+                    \n\
+                    send writes a message (jsonrpc is added when missing). expect takes the next message of the\n\
+                    process and passes when it has every given field, where \"$any\" matches any value and arrays\n\
+                    must match in length. The process gets 5 seconds to send it.",
+                    "<仓库根目录>/tests/<插件目录>/ 中的每个 *.json 都是一个场景，会在 winc/initialize 之后\n\
+                    对一个全新的进程运行：\n\
+                    \n\
+                    \x20 { \"name\": \"hello\", \"steps\": [\n\
+                    \x20   { \"send\": { \"method\": \"winc/pageOpened\", \"params\": { \"page\": \"main\", \"tab\": 1 } } },\n\
+                    \x20   { \"expect\": { \"method\": \"winc/render\", \"params\": { \"tab\": 1, \"nodes\": \"$any\" } } }\n\
+                    \x20 ] }\n\
+                    \n\
+                    send 写入一条消息（缺少 jsonrpc 时会补上）。expect 取进程的下一条消息，当它包含所有给定字段\n\
+                    时通过，其中 \"$any\" 匹配任何值，数组长度必须一致。进程有 5 秒时间发出这条消息。"
+                ),
             ),
             (
-                "Robustness",
-                "The smoke run also sends a document of about 2.5 MB when the plugin follows documents, a\n\
-                 notification no Winc version defines, a request with members no version defines and a\n\
-                 $/cancelRequest for a request that is finished. The process must keep working and must not\n\
-                 answer a notification. A message or render tree of the process over a limit of\n\
-                 capabilities.limits fails the check and names the limit.",
+                t!("Robustness", "健壮性"),
+                t!(
+                    "The smoke run also sends a document of about 2.5 MB when the plugin follows documents, a\n\
+                    notification no Winc version defines, a request with members no version defines and a\n\
+                    $/cancelRequest for a request that is finished. The process must keep working and must not\n\
+                    answer a notification. A message or render tree of the process over a limit of\n\
+                    capabilities.limits fails the check and names the limit.",
+                    "当插件跟随文档时，冒烟运行还会发送一个约 2.5 MB 的文档。它还会发送任何 Winc 版本都没有定义的\n\
+                    通知、带有任何版本都没有定义的成员的请求，以及针对已完成请求的 $/cancelRequest。进程必须保持\n\
+                    正常工作，且不能回答通知。进程的消息或渲染树超过 capabilities.limits 中的限制时，检查失败，\n\
+                    并指出是哪个限制。"
+                ),
             ),
             (
-                "Runtime red lines",
-                "While the process runs, wp samples its open network connections and the files it holds open\n\
-                 for writing, including those of its child processes, and fails naming each connection to\n\
-                 another machine and each file outside the test project and the temporary folder. A plugin\n\
-                 with the file permission of scope all is not failed for files. Sampling uses lsof on macOS\n\
-                 and /proc on Linux, and is skipped on Windows.",
+                t!("Runtime red lines", "运行红线"),
+                t!(
+                    "While the process runs, wp samples its open network connections and the files it holds open\n\
+                    for writing, including those of its child processes, and fails naming each connection to\n\
+                    another machine and each file outside the test project and the temporary folder. A plugin\n\
+                    with the file permission of scope all is not failed for files. Sampling uses lsof on macOS\n\
+                    and /proc on Linux, and is skipped on Windows.",
+                    "进程运行期间，wp 会对它及其子进程打开的网络连接和以写入方式打开的文件进行采样，并把每个到其他\n\
+                    机器的连接，以及测试项目和临时目录之外的每个文件都列出来，判为失败。拥有 scope 为 all 的 file\n\
+                    权限的插件，不会因文件而失败。采样在 macOS 上使用 lsof，在 Linux 上使用 /proc，在 Windows 上\n\
+                    会跳过。"
+                ),
             ),
             (
-                "Snapshots",
-                "--snapshots writes the node tree of each page, as it was right after the page opened, to\n\
-                 tests/<plugin folder>/snapshots/<page>.json. Every later run compares the page with its\n\
-                 snapshot when the file exists and fails with the differences. Run it again with --snapshots\n\
-                 to accept new trees.",
+                t!("Snapshots", "快照"),
+                t!(
+                    "--snapshots writes the node tree of each page, as it was right after the page opened, to\n\
+                    tests/<plugin folder>/snapshots/<page>.json. Every later run compares the page with its\n\
+                    snapshot when the file exists and fails with the differences. Run it again with --snapshots\n\
+                    to accept new trees.",
+                    "--snapshots 会把每个页面在刚打开时的节点树写入 tests/<插件目录>/snapshots/<页面>.json。\n\
+                    之后每次运行时，只要该文件存在，就会拿页面与快照比较，不一致则失败并列出差异。带上\n\
+                    --snapshots 再运行一次，即可接受新的节点树。"
+                ),
             ),
             (
-                "Declared contributions",
-                "These run for every plugin, code or declarative. Every snippet body parses and expands, every\n\
-                 command has its program on the PATH, and every language server whose program is installed\n\
-                 answers initialize and exits after shutdown. A check is skipped, not failed, when the program\n\
-                 is not installed and the manifest requires it. Commands are never run. More files in\n\
-                 tests/<plugin folder>/ add checks:\n\
-                 \n\
-                 \x20 formatters/<language>/<name>.in.<ext> and <name>.out.<ext>\n\
-                 \x20   The fixer and then the formatter of the language run on the .in file as Winc runs them.\n\
-                 \x20   Their output must equal the .out file.\n\
-                 \x20 patterns/<pattern id>.txt and <pattern id>.json\n\
-                 \x20   The named pattern of problemPatterns runs over the .txt output. The .json file is the\n\
-                 \x20   array of problems that must be found, each\n\
-                 \x20   { \"file\": \"a.c\", \"line\": 3, \"column\": 1, \"severity\": \"error\", \"message\": \"...\" }\n\
-                 \x20   with the column 1 when the pattern has none and the severity error, warning,\n\
-                 \x20   information or hint.",
+                t!("Declared contributions", "已声明的贡献点"),
+                t!(
+                    "These run for every plugin, code or declarative. Every snippet body parses and expands, every\n\
+                    command has its program on the PATH, and every language server whose program is installed\n\
+                    answers initialize and exits after shutdown. A check is skipped, not failed, when the program\n\
+                    is not installed and the manifest requires it. Commands are never run. More files in\n\
+                    tests/<plugin folder>/ add checks:\n\
+                    \n\
+                    \x20 formatters/<language>/<name>.in.<ext> and <name>.out.<ext>\n\
+                    \x20   The fixer and then the formatter of the language run on the .in file as Winc runs them.\n\
+                    \x20   Their output must equal the .out file.\n\
+                    \x20 patterns/<pattern id>.txt and <pattern id>.json\n\
+                    \x20   The named pattern of problemPatterns runs over the .txt output. The .json file is the\n\
+                    \x20   array of problems that must be found, each\n\
+                    \x20   { \"file\": \"a.c\", \"line\": 3, \"column\": 1, \"severity\": \"error\", \"message\": \"...\" }\n\
+                    \x20   with the column 1 when the pattern has none and the severity error, warning,\n\
+                    \x20   information or hint.",
+                    "这些检查对每个插件都会运行，无论是代码插件还是声明式插件。每个代码片段的 body 都能解析和展开，\n\
+                    每个命令的程序都在 PATH 中，每个已安装了程序的语言服务器都能回答 initialize，并在 shutdown 后\n\
+                    退出。程序没有安装且清单要求它时，检查会被跳过，而不是失败。命令从不会被运行。在\n\
+                    tests/<插件目录>/ 中添加更多文件可以增加检查：\n\
+                    \n\
+                    \x20 formatters/<语言>/<名称>.in.<扩展名> 和 <名称>.out.<扩展名>\n\
+                    \x20   wp 会像 Winc 那样，先后对 .in 文件运行该语言的修复器和格式化器。\n\
+                    \x20   它们的输出必须等于 .out 文件。\n\
+                    \x20 patterns/<模式 id>.txt 和 <模式 id>.json\n\
+                    \x20   problemPatterns 中指定的模式会在 .txt 输出上运行。.json 文件是必须找到的问题数组，每项形如\n\
+                    \x20   { \"file\": \"a.c\", \"line\": 3, \"column\": 1, \"severity\": \"error\", \"message\": \"...\" }\n\
+                    \x20   模式没有列时 column 为 1，severity 为 error、warning、information 或 hint。"
+                ),
             ),
             (
-                "Not exercised",
-                "The report ends with what no test reached: buttons that appeared but were never clicked,\n\
-                 commands, and formatters and problem patterns without files. This is not a failure.",
+                t!("Not exercised", "未被测试到的内容"),
+                t!(
+                    "The report ends with what no test reached: buttons that appeared but were never clicked,\n\
+                    commands, and formatters and problem patterns without files. This is not a failure.",
+                    "报告末尾会列出没有任何测试涉及的内容：出现过但从未被点击的按钮、命令，以及没有文件的\n\
+                    格式化器和问题模式。这不算失败。"
+                ),
             ),
             (
-                "Continuous integration",
-                "--ci turns colors off and, after the normal text, prints one GitHub annotation line for each\n\
-                 failure, warning and skipped check. Files are relative to the repository root. The exit code\n\
-                 does not change, and nothing extra is printed with --json.",
+                t!("Continuous integration", "持续集成"),
+                t!(
+                    "--ci turns colors off and, after the normal text, prints one GitHub annotation line for each\n\
+                    failure, warning and skipped check. Files are relative to the repository root. The exit code\n\
+                    does not change, and nothing extra is printed with --json.",
+                    "--ci 会关闭颜色，并在正常文本之后，为每个失败、警告和跳过的检查各输出一行 GitHub 注解。\n\
+                    文件路径相对于仓库根目录。退出码不变，使用 --json 时不会额外输出任何内容。"
+                ),
             ),
             (
-                "Budget",
-                "Startup 1000 ms, slowest answer 250 ms, memory 200 MB and idle CPU 50 ms in one second.\n\
-                 Change them in the wp.toml at the repository root:\n\
-                 \n\
-                 \x20 [plugins.<plugin folder>.budget]\n\
-                 \x20 startup_ms = 1000\n\
-                 \x20 answer_ms = 250\n\
-                 \x20 memory_mb = 200\n\
-                 \x20 idle_cpu_ms = 50",
+                t!("Budget", "预算"),
+                t!(
+                    "Startup 1000 ms, slowest answer 250 ms, memory 200 MB and idle CPU 50 ms in one second.\n\
+                    Change them in the wp.toml at the repository root:\n\
+                    \n\
+                    \x20 [plugins.<plugin folder>.budget]\n\
+                    \x20 startup_ms = 1000\n\
+                    \x20 answer_ms = 250\n\
+                    \x20 memory_mb = 200\n\
+                    \x20 idle_cpu_ms = 50",
+                    "启动 1000 ms，最慢的响应 250 ms，内存 200 MB，空闲时 1 秒内的 CPU 时间 50 ms。\n\
+                    可以在仓库根目录的 wp.toml 中修改：\n\
+                    \n\
+                    \x20 [plugins.<插件目录>.budget]\n\
+                    \x20 startup_ms = 1000\n\
+                    \x20 answer_ms = 250\n\
+                    \x20 memory_mb = 200\n\
+                    \x20 idle_cpu_ms = 50"
+                ),
             ),
         ],
     )
@@ -251,19 +322,24 @@ impl Budget {
             |message: String| format!("{}: [plugins.{name}.budget] {message}", path.display());
         for (key, value) in entry
             .as_table()
-            .ok_or_else(|| problem("must be a table".to_owned()))?
+            .ok_or_else(|| problem(t!("must be a table", "必须是表").to_owned()))?
         {
             let slot = match key.as_str() {
                 "startup_ms" => &mut budget.startup_ms,
                 "answer_ms" => &mut budget.answer_ms,
                 "memory_mb" => &mut budget.memory_mb,
                 "idle_cpu_ms" => &mut budget.idle_cpu_ms,
-                other => return Err(problem(format!("has the unknown key {other}"))),
+                other => {
+                    return Err(problem(tf!(
+                        "has the unknown key {other}",
+                        "包含未知的键 {other}"
+                    )));
+                }
             };
             *slot = value
                 .as_integer()
                 .and_then(|number| u64::try_from(number).ok())
-                .ok_or_else(|| problem(format!("{key} must be a whole number")))?;
+                .ok_or_else(|| problem(tf!("{key} must be a whole number", "{key} 必须是整数")))?;
         }
         Ok(budget)
     }
@@ -273,20 +349,25 @@ impl Budget {
         let measured = &report.measurements;
         let rows = [
             (
-                "startup",
+                t!("startup", "启动时间"),
                 measured.startup_ms.map(|ms| ms as f64),
                 self.startup_ms,
                 "ms",
             ),
             (
-                "slowest answer",
+                t!("slowest answer", "最慢响应"),
                 measured.answer_ms.map(|ms| ms as f64),
                 self.answer_ms,
                 "ms",
             ),
-            ("peak memory", measured.memory_mb, self.memory_mb, "MB"),
             (
-                "idle CPU",
+                t!("peak memory", "内存峰值"),
+                measured.memory_mb,
+                self.memory_mb,
+                "MB",
+            ),
+            (
+                t!("idle CPU", "空闲 CPU 时间"),
                 measured.idle_cpu_ms.map(|ms| ms as f64),
                 self.idle_cpu_ms,
                 "ms",
@@ -298,8 +379,11 @@ impl Budget {
                 let value = value?;
                 let over = value > limit as f64;
                 Some((
-                    format!("{name} within {limit} {unit}"),
-                    over.then(|| format!("{name} is {} {unit}", number(value))),
+                    tf!(
+                        "{name} within {limit} {unit}",
+                        "{name}不超过 {limit} {unit}"
+                    ),
+                    over.then(|| tf!("{name} is {} {unit}", "{name}为 {} {unit}", number(value))),
                 ))
             })
             .collect();
@@ -341,8 +425,9 @@ impl Workspace {
     fn sample(&self, patterns: &[String]) -> Result<PathBuf, String> {
         if !self.owned {
             return find(&self.root, patterns, 4).ok_or_else(|| {
-                format!(
+                tf!(
                     "{} has no file that matches {}",
+                    "{} 中没有匹配 {} 的文件",
                     self.root.display(),
                     patterns.join(", ")
                 )
@@ -429,9 +514,10 @@ fn execute_with(project: &Project, text: bool, snapshots: bool) -> Result<Report
     let mut report = Report::default();
     if text {
         style::section(
-            "Test",
-            &format!(
+            t!("Test", "测试"),
+            &tf!(
                 "{} {} in {}",
+                "{} {} 位于 {}",
                 project.name(),
                 project.version(),
                 build::shown(&project.folder)
@@ -443,7 +529,7 @@ fn execute_with(project: &Project, text: bool, snapshots: bool) -> Result<Report
         let workspace = Workspace::open(project)?;
         match build::build(project, !text) {
             Ok(built) => {
-                report.add("builds", None);
+                report.add(t!("builds", "构建"), None);
                 let command = &built.command;
                 smoke::run(
                     &mut report,
@@ -455,7 +541,7 @@ fn execute_with(project: &Project, text: bool, snapshots: bool) -> Result<Report
                 );
                 scenario::run_all(&mut report, project, command, &workspace);
             }
-            Err(error) => report.add("builds", Some(error)),
+            Err(error) => report.add(t!("builds", "构建"), Some(error)),
         }
     }
     declared::run(&mut report, project);
@@ -506,7 +592,13 @@ fn annotate(project: &Project, report: &Report) {
         }
     }
     for warning in &report.warnings {
-        ci::annotate(ci::Kind::Warning, None, None, "warning", warning);
+        ci::annotate(
+            ci::Kind::Warning,
+            None,
+            None,
+            t!("warning", "警告"),
+            warning,
+        );
     }
     for (name, reason) in &report.skipped {
         ci::annotate(ci::Kind::Notice, None, None, name, reason);
@@ -554,22 +646,30 @@ fn print_text(report: &Report) {
     println!();
     print(&report.checks);
     if !report.scenarios.is_empty() {
-        style::section("Scenarios", "");
+        style::section(t!("Scenarios", "场景"), "");
         print(&report.scenarios);
     }
     let measured = &report.measurements;
     let rows = [
-        ("startup", measured.startup_ms.map(|ms| ms as f64), "ms"),
         (
-            "slowest answer",
+            t!("startup", "启动时间"),
+            measured.startup_ms.map(|ms| ms as f64),
+            "ms",
+        ),
+        (
+            t!("slowest answer", "最慢响应"),
             measured.answer_ms.map(|ms| ms as f64),
             "ms",
         ),
-        ("peak memory", measured.memory_mb, "MB"),
-        ("idle CPU", measured.idle_cpu_ms.map(|ms| ms as f64), "ms"),
+        (t!("peak memory", "内存峰值"), measured.memory_mb, "MB"),
+        (
+            t!("idle CPU", "空闲 CPU 时间"),
+            measured.idle_cpu_ms.map(|ms| ms as f64),
+            "ms",
+        ),
     ];
     if rows.iter().any(|(_, value, _)| value.is_some()) {
-        style::section("Measurements", "");
+        style::section(t!("Measurements", "测量"), "");
         for (name, value, unit) in rows {
             if let Some(value) = value {
                 println!(
@@ -581,16 +681,16 @@ fn print_text(report: &Report) {
         }
     }
     if !report.skipped.is_empty() {
-        style::section("Skipped", "");
+        style::section(t!("Skipped", "已跳过"), "");
         for (name, reason) in &report.skipped {
             println!("  {} {}", style::dim("-"), name);
             println!("      {}", style::dim(reason));
         }
     }
     for (title, lines) in [
-        ("Warnings", &report.warnings),
-        ("Notices of the process", &report.notices),
-        ("Not exercised", &report.missing),
+        (t!("Warnings", "警告"), &report.warnings),
+        (t!("Notices of the process", "进程的提示"), &report.notices),
+        (t!("Not exercised", "未被测试到的内容"), &report.missing),
     ] {
         if !lines.is_empty() {
             style::section(title, "");
@@ -599,7 +699,10 @@ fn print_text(report: &Report) {
     }
     let failed = report.failed();
     if report.checks.iter().any(|check| check.failure.is_some()) && !report.stderr.is_empty() {
-        style::section("Standard error of the process", "The last lines it wrote.");
+        style::section(
+            t!("Standard error of the process", "进程的标准错误"),
+            t!("The last lines it wrote.", "它写出的最后几行。"),
+        );
         report
             .stderr
             .iter()
@@ -608,13 +711,25 @@ fn print_text(report: &Report) {
     let total = report.checks.len() + report.scenarios.len();
     println!();
     if total == 0 {
-        println!("  {}", style::dim("Nothing to test."));
+        println!(
+            "  {}",
+            style::dim(t!("Nothing to test.", "没有可测试的内容。"))
+        );
     } else if failed == 0 {
-        println!("  {}", style::ok(&format!("All {total} checks passed.")));
+        println!(
+            "  {}",
+            style::ok(&tf!(
+                "All {total} checks passed.",
+                "全部 {total} 项检查通过。"
+            ))
+        );
     } else {
         println!(
             "  {}",
-            style::error(&format!("{failed} of {total} checks failed."))
+            style::error(&tf!(
+                "{failed} of {total} checks failed.",
+                "{total} 项检查中有 {failed} 项失败。"
+            ))
         );
     }
     println!();

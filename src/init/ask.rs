@@ -7,12 +7,14 @@ use inquire::validator::Validation;
 use inquire::{Confirm, InquireError, MultiSelect, Select, Text};
 
 use crate::args::Args;
+use crate::lang::{t, tf};
 use crate::style;
 
 pub type Answer<T> = Result<T, InquireError>;
 
-/// The choices of a list question: the value a flag takes and the text a prompt shows.
-pub type Options<'a> = &'a [(&'a str, &'a str)];
+/// The choices of a list question: the value a flag takes and the text a prompt shows in English
+/// and in Chinese.
+pub type Options<'a> = &'a [(&'a str, &'a str, &'a str)];
 
 /// Accepts any text.
 pub fn anything(_: &str) -> Result<(), String> {
@@ -71,8 +73,9 @@ fn error(message: String) -> InquireError {
 }
 
 fn missing(flag: &str) -> InquireError {
-    error(format!(
-        "--{flag} is needed: there is no one to ask, so pass it as a flag"
+    error(tf!(
+        "--{flag} is needed: there is no one to ask, so pass it as a flag",
+        "需要 --{flag}：当前无法提问，请用选项传入"
     ))
 }
 
@@ -139,8 +142,9 @@ impl<'a> Asker<'a> {
         if unused.is_empty() {
             Ok(())
         } else {
-            Err(error(format!(
+            Err(error(tf!(
                 "{} does not apply to the plugin the other answers describe",
+                "{} 不适用于其他答案所描述的插件",
                 unused.join(", ")
             )))
         }
@@ -194,7 +198,11 @@ impl<'a> Asker<'a> {
             if text.split(',').map(str::trim).all(valid) {
                 Ok(())
             } else {
-                Err("One of the items is not valid here.".to_owned())
+                Err(t!(
+                    "One of the items is not valid here.",
+                    "其中有不能在这里使用的项。"
+                )
+                .to_owned())
             }
         })?;
         let mut items: Vec<String> = Vec::new();
@@ -217,10 +225,11 @@ impl<'a> Asker<'a> {
         match self.take(flag) {
             Some(value) => options
                 .iter()
-                .position(|(key, _)| key.eq_ignore_ascii_case(value))
+                .position(|(key, ..)| key.eq_ignore_ascii_case(value))
                 .ok_or_else(|| {
-                    error(format!(
+                    error(tf!(
                         "--{flag}: \"{value}\" is not one of {}",
+                        "--{flag}: \"{value}\" 不是以下值之一：{}",
                         keys(options)
                     ))
                 }),
@@ -240,8 +249,12 @@ impl<'a> Asker<'a> {
             return default.ok_or_else(|| missing(flag));
         }
         self.flush();
-        let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
+        let labels: Vec<&str> = options.iter().map(|(_, en, zh)| t!(*en, *zh)).collect();
         Ok(Select::new(message, labels)
+            .with_help_message(t!(
+                "↑↓ to move, enter to select, type to filter",
+                "↑↓ 移动，回车选择，输入可筛选"
+            ))
             .with_vim_mode(true)
             .with_starting_cursor(default.unwrap_or(0))
             .raw_prompt()?
@@ -270,10 +283,11 @@ impl<'a> Asker<'a> {
                     .filter(|key| !key.is_empty())
                 {
                     let index = (options.iter())
-                        .position(|(known, _)| known.eq_ignore_ascii_case(key))
+                        .position(|(known, ..)| known.eq_ignore_ascii_case(key))
                         .ok_or_else(|| {
-                            error(format!(
+                            error(tf!(
                                 "--{flag}: \"{key}\" is not one of {}",
+                                "--{flag}: \"{key}\" 不是以下值之一：{}",
                                 keys(options)
                             ))
                         })?;
@@ -291,7 +305,7 @@ impl<'a> Asker<'a> {
             return Ok(picked);
         }
         self.flush();
-        let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
+        let labels: Vec<&str> = options.iter().map(|(_, en, zh)| t!(*en, *zh)).collect();
         let picked = MultiSelect::new(message, labels)
             .with_help_message(help)
             .with_validator(move |picked: &[inquire::list_option::ListOption<&&str>]| {
@@ -316,7 +330,7 @@ impl<'a> Asker<'a> {
 fn keys(options: Options) -> String {
     options
         .iter()
-        .map(|(key, _)| *key)
+        .map(|(key, ..)| *key)
         .collect::<Vec<_>>()
         .join(", ")
 }

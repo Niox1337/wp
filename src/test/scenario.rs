@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::session::Session;
 use super::smoke::{self, EXIT_GRACE, WAIT, compact};
 use super::{Report, Workspace};
+use crate::lang::{t, tf};
 use crate::project::Project;
 
 /// Plays every scenario file of the plugin, each against a fresh process.
@@ -62,36 +63,51 @@ fn play(
 ) -> Result<(), String> {
     let steps = scenario["steps"]
         .as_array()
-        .ok_or("steps is not an array")?;
+        .ok_or(t!("steps is not an array", "steps 不是数组"))?;
     let mut session = Session::spawn(command, &project.folder)?;
     session.send(smoke::initialize(project, workspace))?;
     for (index, step) in steps.iter().enumerate() {
         let number = index + 1;
         if let Some(message) = step.get("send") {
             if !message.is_object() {
-                return Err(format!("step {number}: send is not an object"));
+                return Err(tf!(
+                    "step {number}: send is not an object",
+                    "第 {number} 步：send 不是对象"
+                ));
             }
             report.coverage.sent(message);
             session
                 .send(message.clone())
                 .map_err(|error| format!("step {number}: {error}"))?;
         } else if let Some(want) = step.get("expect") {
-            let wanted = format!("step {number}: expected {}", compact(want));
+            let wanted = tf!(
+                "step {number}: expected {}",
+                "第 {number} 步：期望 {}",
+                compact(want)
+            );
             let got = session
                 .recv(WAIT)
-                .map_err(|error| format!("{wanted}\n  but {error}"))?
+                .map_err(|error| tf!("{wanted}\n  but {error}", "{wanted}\n  实际：{error}"))?
                 .ok_or_else(|| {
-                    format!(
+                    tf!(
                         "{wanted}\n  but nothing arrived within {} s",
+                        "{wanted}\n  实际：{} 秒内没有收到任何消息",
                         WAIT.as_secs()
                     )
                 })?;
             report.coverage.received(&got);
             if !contains(want, &got) {
-                return Err(format!("{wanted}\n  received {}", compact(&got)));
+                return Err(tf!(
+                    "{wanted}\n  received {}",
+                    "{wanted}\n  实际收到 {}",
+                    compact(&got)
+                ));
             }
         } else {
-            return Err(format!("step {number} has neither send nor expect"));
+            return Err(tf!(
+                "step {number} has neither send nor expect",
+                "第 {number} 步既没有 send 也没有 expect"
+            ));
         }
     }
     session.exit(EXIT_GRACE);

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::build::shown;
 use crate::init::choices::LANGUAGES;
+use crate::lang::{t, tf};
 use crate::plugin::{Runtime, crate_name};
 use crate::project::Project;
 use crate::style;
@@ -20,6 +21,8 @@ pub struct Hint {
     pub features: &'static [&'static str],
     /// The messages to handle, one per line.
     pub methods: &'static str,
+    /// The same messages explained in Chinese.
+    pub methods_zh: &'static str,
     /// The docs page that describes them, below the docs address.
     pub page: &'static str,
 }
@@ -40,6 +43,7 @@ pub enum Handler {
     },
     Docs {
         methods: &'static str,
+        methods_zh: &'static str,
         page: &'static str,
     },
 }
@@ -48,6 +52,7 @@ pub enum Handler {
 pub fn build(project: &Project, hint: &Hint) -> Handler {
     let docs = Handler::Docs {
         methods: hint.methods,
+        methods_zh: hint.methods_zh,
         page: hint.page,
     };
     let Some((file, text)) = entry(project) else {
@@ -115,7 +120,7 @@ fn entry(project: &Project) -> Option<(&'static str, &'static str)> {
         .is_some_and(|program| program == "deno");
     let runtime = LANGUAGES
         .iter()
-        .map(|(_, _, runtime)| *runtime)
+        .map(|(.., runtime)| *runtime)
         .find(|runtime| {
             let present =
                 (runtime.entry()).is_some_and(|entry| project.folder.join(entry).is_file());
@@ -175,7 +180,7 @@ impl Handler {
                 "add": hunks.iter().map(|hunk| json!({ "after": hunk.after, "lines": hunk.lines, "before": hunk.before })).collect::<Vec<_>>(),
                 "docs": docs_url(page),
             }),
-            Self::Docs { methods, page } => json!({
+            Self::Docs { methods, page, .. } => json!({
                 "messages": methods.lines().collect::<Vec<_>>(),
                 "docs": docs_url(page),
             }),
@@ -186,9 +191,10 @@ impl Handler {
         match self {
             Self::Template { file, hunks, page } => {
                 style::section(
-                    "Handler to add",
-                    &format!(
+                    t!("Handler to add", "要添加的处理程序"),
+                    &tf!(
                         "wp never edits your source. Add these lines to {}.",
+                        "wp 不会修改你的源码。请把这些行添加到 {}。",
                         style::code(&shown(&folder.join(file)))
                     ),
                 );
@@ -210,18 +216,25 @@ impl Handler {
                     }
                 }
                 println!();
-                println!("  {} {}", style::dim("Docs:"), docs_url(page));
+                println!("  {} {}", style::dim(t!("Docs:", "文档:")), docs_url(page));
             }
-            Self::Docs { methods, page } => {
+            Self::Docs {
+                methods,
+                methods_zh,
+                page,
+            } => {
                 style::section(
-                    "Handler to add",
-                    "wp never edits your source. The process has to handle these messages.",
+                    t!("Handler to add", "要添加的处理程序"),
+                    t!(
+                        "wp never edits your source. The process has to handle these messages.",
+                        "wp 不会修改你的源码。进程需要处理这些消息。"
+                    ),
                 );
-                for line in methods.lines() {
+                for line in t!(methods, methods_zh).lines() {
                     println!("  {line}");
                 }
                 println!();
-                println!("  {} {}", style::dim("Docs:"), docs_url(page));
+                println!("  {} {}", style::dim(t!("Docs:", "文档:")), docs_url(page));
             }
         }
     }

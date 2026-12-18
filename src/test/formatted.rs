@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use super::declared::{applies, contributions, find_program, missing, required, strings};
 use super::{Report, diff};
+use crate::lang::{t, tf};
 use crate::project::{Project, split_command};
 
 /// How long a tool has to finish.
@@ -44,7 +45,10 @@ pub fn run(report: &mut Report, project: &Project) {
                 continue;
             };
             let expected = folder.join(format!("{name}.out.{extension}"));
-            let label = format!("{language}/{name} formats as expected");
+            let label = tf!(
+                "{language}/{name} formats as expected",
+                "{language}/{name} 的格式化结果符合预期"
+            );
             match case(project, &language, &input, &expected) {
                 Ok(failure) => report.add_at(label, failure, expected),
                 Err(Stop::Fail(failure)) => report.add_at(label, Some(failure), expected),
@@ -95,8 +99,9 @@ fn case(
     };
     let entries = tools(project, language);
     if entries.is_empty() {
-        return Err(Stop::Fail(format!(
-            "the plugin has no formatter or fixer for {language}"
+        return Err(Stop::Fail(tf!(
+            "the plugin has no formatter or fixer for {language}",
+            "插件没有 {language} 的格式化器或修复器"
         )));
     }
     let mut text = read(input)?;
@@ -113,7 +118,9 @@ fn run_tool(entry: &Value, file: &Path, text: &str) -> Result<String, Stop> {
     let command = entry["command"].as_str().unwrap_or_default();
     let mut words = split_command(command).map_err(fail)?;
     if words.is_empty() {
-        return Err(Stop::Fail("the command is empty".to_owned()));
+        return Err(Stop::Fail(
+            t!("the command is empty", "命令为空").to_owned(),
+        ));
     }
     let home = std::env::var("HOME").unwrap_or_default();
     for word in &mut words {
@@ -152,15 +159,23 @@ fn run_tool(entry: &Value, file: &Path, text: &str) -> Result<String, Stop> {
     if !status.success() {
         let last: Vec<&str> = stderr.lines().rev().take(5).collect();
         let last: Vec<&str> = last.into_iter().rev().collect();
-        return Err(Stop::Fail(format!(
+        return Err(Stop::Fail(tf!(
             "{program} exited with {status}\n{}",
+            "{program} 已退出，{status}\n{}",
             last.join("\n")
         )));
     }
-    let output = String::from_utf8(stdout)
-        .map_err(|_| Stop::Fail(format!("{program} wrote output that is not UTF-8")))?;
+    let output = String::from_utf8(stdout).map_err(|_| {
+        Stop::Fail(tf!(
+            "{program} wrote output that is not UTF-8",
+            "{program} 输出的内容不是 UTF-8"
+        ))
+    })?;
     if output.is_empty() && !text.is_empty() {
-        return Err(Stop::Fail(format!("{program} wrote nothing")));
+        return Err(Stop::Fail(tf!(
+            "{program} wrote nothing",
+            "{program} 没有输出任何内容"
+        )));
     }
     let output = output.strip_prefix('\u{feff}').unwrap_or(&output);
     Ok(output.replace("\r\n", "\n"))
@@ -178,8 +193,9 @@ fn run_to_end(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| {
-            format!(
+            tf!(
                 "cannot start {}: {error}",
+                "无法启动 {}：{error}",
                 command.get_program().to_string_lossy()
             )
         })?;
@@ -205,8 +221,9 @@ fn run_to_end(
             None if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!(
+                return Err(tf!(
                     "the command did not finish within {} seconds",
+                    "命令没有在 {} 秒内完成",
                     TIMEOUT.as_secs()
                 ));
             }

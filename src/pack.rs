@@ -13,6 +13,7 @@ use zip::ZipArchive;
 use crate::args::{self, Args, Spec};
 use crate::build::shown;
 use crate::check::rules::{path_problem, referenced_paths};
+use crate::lang::{t, tf};
 use crate::project::{Project, strip_jsonc};
 use crate::release::archive;
 use crate::{style, winc};
@@ -27,19 +28,30 @@ pub const SPEC: Spec = Spec {
 fn help() -> String {
     args::help(
         "wp pack",
-        "pack the plugin into an archive that Winc installs",
+        t!(
+            "pack the plugin into an archive that Winc installs",
+            "把插件打包成 Winc 可以安装的归档"
+        ),
         SPEC.usage,
         &[
             (
-                "What it does",
-                "Runs winc plugin pack, then opens the archive and checks what Winc's install checks: plugin.json\n\
-                 at the root, every file the manifest references, no links, no paths that leave the folder, no two\n\
-                 names that differ only in case, the size limits and the executable bits. Prints the path, the\n\
-                 size, the SHA-256 and the files.",
+                t!("What it does", "功能"),
+                t!(
+                    "Runs winc plugin pack, then opens the archive and checks what Winc's install checks: plugin.json\n\
+                    at the root, every file the manifest references, no links, no paths that leave the folder, no two\n\
+                    names that differ only in case, the size limits and the executable bits. Prints the path, the\n\
+                    size, the SHA-256 and the files.",
+                    "运行 winc plugin pack，然后打开归档，并按 Winc 安装时的检查来核对：plugin.json 在根目录、清单引用的\n\
+                    每个文件都在、没有链接、没有跳出目录的路径、没有仅大小写不同的两个名称、符合大小限制，以及保留\n\
+                    可执行位。最后输出路径、大小、SHA-256 和文件列表。"
+                ),
             ),
             (
-                "Flags",
-                "-o, --output FILE   Where to write the archive (default: <id>-<version>.zip in the current folder)",
+                t!("Flags", "本命令的选项"),
+                t!(
+                    "-o, --output FILE   Where to write the archive (default: <id>-<version>.zip in the current folder)",
+                    "-o, --output FILE   归档的写入位置（默认值：当前目录中的 <id>-<版本>.zip）"
+                ),
             ),
         ],
     )
@@ -74,9 +86,10 @@ fn pack(args: &Args) -> Result<(), String> {
     let json = args.flag("json");
     if !json {
         style::section(
-            "Pack",
-            &format!(
+            t!("Pack", "打包"),
+            &tf!(
                 "{} {} in {}",
+                "{} {} 位于 {}",
                 project.name(),
                 project.version(),
                 shown(&project.folder)
@@ -106,22 +119,31 @@ fn pack(args: &Args) -> Result<(), String> {
     }
     println!();
     println!(
-        "  {} packed {}",
+        "  {} {} {}",
         style::ok("+"),
+        t!("packed", "已打包"),
         style::code(&shown(&packed.path))
     );
     println!(
         "  {}",
-        style::dim(&format!("{} bytes, sha256 {}", packed.size, packed.sha256))
+        style::dim(&tf!(
+            "{} bytes, sha256 {}",
+            "{} 字节，sha256 {}",
+            packed.size,
+            packed.sha256
+        ))
     );
     println!();
     println!(
         "  {} {}",
         style::accent(&packed.files.len().to_string()),
-        style::dim("files")
+        style::dim(t!("files", "个文件"))
     );
     for (path, size) in &packed.files {
-        println!("    {path} {}", style::dim(&format!("{size} bytes")));
+        println!(
+            "    {path} {}",
+            style::dim(&tf!("{size} bytes", "{size} 字节"))
+        );
     }
     println!();
     Ok(())
@@ -133,8 +155,9 @@ pub fn make(project: &Project, winc: &Path, output: &Path) -> Result<Packed, Str
     let bytes = fs::read(output).map_err(|error| format!("{}: {error}", output.display()))?;
     let (files, _) = verify(&bytes, Some(&project.folder)).map_err(|error| {
         let _ = fs::remove_file(output);
-        format!(
+        tf!(
             "{} is not a valid plugin archive: {error}",
+            "{} 不是有效的插件归档：{error}",
             output.display()
         )
     })?;
@@ -151,9 +174,9 @@ pub fn make(project: &Project, winc: &Path, output: &Path) -> Result<Packed, Str
 /// permissions run from the plugin folder.
 pub fn verify(bytes: &[u8], folder: Option<&Path>) -> Result<(Vec<(String, u64)>, Value), String> {
     let mut zip = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| format!("not a ZIP archive, {error}"))?;
+        .map_err(|error| tf!("not a ZIP archive, {error}", "不是 ZIP 归档，{error}"))?;
     if zip.len() >= 0xffff {
-        return Err("it has too many entries".to_owned());
+        return Err(t!("it has too many entries", "条目太多").to_owned());
     }
     let mut files = Vec::new();
     let mut lowercase: BTreeMap<String, String> = BTreeMap::new();
@@ -166,19 +189,22 @@ pub fn verify(bytes: &[u8], folder: Option<&Path>) -> Result<(Vec<(String, u64)>
             .into_owned();
         let path = name.trim_end_matches('/');
         if entry.is_symlink() {
-            return Err(format!("{path} is a symbolic link"));
+            return Err(tf!("{path} is a symbolic link", "{path} 是符号链接"));
         }
         if let Some(why) = path_problem(path) {
-            return Err(format!("the path {path} {why}"));
+            return Err(tf!("the path {path} {why}", "路径 {path} {why}"));
         }
         if let Some(other) = lowercase.insert(path.to_lowercase(), path.to_owned()) {
-            return Err(format!("{other} and {path} differ only in case"));
+            return Err(tf!(
+                "{other} and {path} differ only in case",
+                "{other} 和 {path} 仅大小写不同"
+            ));
         }
         if entry.is_dir() {
             continue;
         }
         if entry.size() > 64 * MIB || (path == "plugin.json" && entry.size() > MIB) {
-            return Err(format!("{path} is too large"));
+            return Err(tf!("{path} is too large", "{path} 太大"));
         }
         total += entry.size();
         if cfg!(unix)
@@ -186,16 +212,23 @@ pub fn verify(bytes: &[u8], folder: Option<&Path>) -> Result<(Vec<(String, u64)>
             && executable(&folder.join(path))
                 != entry.unix_mode().is_some_and(|mode| mode & 0o111 != 0)
         {
-            return Err(format!("{path} does not keep its executable bit"));
+            return Err(tf!(
+                "{path} does not keep its executable bit",
+                "{path} 没有保留可执行位"
+            ));
         }
         files.push((path.to_owned(), entry.size()));
     }
     if total > 256 * MIB {
-        return Err("the files are over 256 MiB in all".to_owned());
+        return Err(t!(
+            "the files are over 256 MiB in all",
+            "文件总大小超过 256 MiB"
+        )
+        .to_owned());
     }
     let mut text = String::new();
     zip.by_name("plugin.json")
-        .map_err(|_| "plugin.json is not at the root".to_owned())?
+        .map_err(|_| t!("plugin.json is not at the root", "plugin.json 不在根目录").to_owned())?
         .read_to_string(&mut text)
         .map_err(|error| format!("plugin.json: {error}"))?;
     let manifest: Value = serde_json::from_str(&strip_jsonc(&text))
@@ -204,16 +237,18 @@ pub fn verify(bytes: &[u8], folder: Option<&Path>) -> Result<(Vec<(String, u64)>
     if let Some(path) =
         (referenced_paths(&manifest).iter()).find(|path| !names.contains(path.as_str()))
     {
-        return Err(format!(
-            "{path} is referenced by plugin.json and is not in the archive"
+        return Err(tf!(
+            "{path} is referenced by plugin.json and is not in the archive",
+            "plugin.json 引用了 {path}，但它不在归档中"
         ));
     }
     if let Some(path) =
         (scripts(&manifest, folder).iter()).find(|path| !names.contains(path.as_str()))
     {
-        return Err(format!(
+        return Err(tf!(
             "{path} is started by a permission and is not in the archive. This Winc does not pack \
-             such files, use a newer Winc"
+             such files, use a newer Winc",
+            "权限会启动 {path}，但它不在归档中。这个 Winc 不会打包这类文件，请使用更新的 Winc"
         ));
     }
     Ok((files, manifest))
