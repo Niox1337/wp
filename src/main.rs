@@ -5,6 +5,7 @@ mod build;
 mod check;
 mod dev;
 mod development;
+mod edit;
 mod git;
 mod init;
 mod plugin;

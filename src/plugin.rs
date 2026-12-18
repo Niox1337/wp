@@ -655,7 +655,8 @@ fn pretty(value: &Value) -> String {
 /// The widest line [`pretty`] joins onto one line.
 const WIDTH: usize = 100;
 
-fn layout(value: &Value, indent: usize, out: &mut String) {
+/// Appends `value` to `out` as [`pretty`] writes it at the nesting depth `indent`.
+pub fn layout(value: &Value, indent: usize, out: &mut String) {
     let inline = inline(value);
     let column = out.len() - out.rfind('\n').map_or(0, |at| at + 1);
     let nested = matches!(value, Value::Array(_) | Value::Object(_));

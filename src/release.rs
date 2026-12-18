@@ -1,7 +1,6 @@
 //! `wp release`: prepares a new version of a plugin in its own repository.
 
 mod archive;
-mod edit;
 
 use std::cmp::Ordering;
 use std::fs;
@@ -18,7 +17,7 @@ use crate::check::{self, Level};
 use crate::git::{Repo, capture, gh};
 use crate::project::Project;
 use crate::steps::Steps;
-use crate::{style, test, version};
+use crate::{edit, style, test, version};
 
 const SPEC: Spec = Spec {
     usage: "wp release [FOLDER] [--version X.Y.Z | --bump patch|minor|major] [--artifacts DIR] \
@@ -253,7 +252,12 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
         }
         steps.run("write main.binaries into plugin.json", &[], false, || {
             let path = project.folder.join("plugin.json");
-            write(&path, &edit::main_members(&read(&path)?, &members)?)
+            let text = members
+                .iter()
+                .try_fold(read(&path)?, |text, (key, value)| {
+                    edit::set(&text, &["main", key], value)
+                })?;
+            write(&path, &text)
         })?;
     }
 
