@@ -4,11 +4,12 @@
 const { spawnSync } = require("node:child_process");
 
 const platform = `${process.platform}-${process.arch}`;
+const scope = platform === "win32-arm64" ? "@niox1337/" : "";
 const exe = process.platform === "win32" ? "wp.exe" : "wp";
 
 let binary;
 try {
-  binary = require.resolve(`winc-wp-${platform}/bin/${exe}`);
+  binary = require.resolve(`${scope}winc-wp-${platform}/bin/${exe}`);
 } catch {
   console.error(
     `wp has no prebuilt binary for ${platform}.\n` +

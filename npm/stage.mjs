@@ -54,14 +54,16 @@ rmSync(dist, { recursive: true, force: true });
 
 const optionalDependencies = {};
 for (const [os, cpu] of platforms) {
-  const name = `winc-wp-${os}-${cpu}`;
+  const folder = `winc-wp-${os}-${cpu}`;
+  // npm refuses new unscoped names that end in win32-arm64.
+  const name = folder === "winc-wp-win32-arm64" ? `@niox1337/${folder}` : folder;
   const exe = os === "win32" ? "wp.exe" : "wp";
   const source = join(artifacts, `wp-${os}-${cpu}`, exe);
   if (!existsSync(source)) {
     console.error(`missing artifact ${source}`);
     process.exit(1);
   }
-  const dir = join(dist, name);
+  const dir = join(dist, folder);
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(source, join(dir, "bin", exe));
   chmodSync(join(dir, "bin", exe), 0o755);

@@ -51,25 +51,23 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          # Skips a version that npm already has and tries again when npm fails.
+          failed=0
+          # Skips a version that npm already has. A refused package does not stop the others.
           stage() {
             local name
-            name="$(basename "$1")"
-            for attempt in 1 2 3 4 5; do
-              if npm stage list "$name" | grep -x "version: $version" ||
-                npm view "$name@$version" version 2> /dev/null | grep -x "$version"; then
-                echo "$name $version is on npm"
-                return 0
-              fi
-              npm stage publish "./$1" --provenance --access public && return 0
-              sleep $((attempt * 20))
-            done
-            return 1
+            name="$(node -p "require('./$1/package.json').name")"
+            if npm stage list "$name" | grep -x "version: $version" ||
+              npm view "$name@$version" version 2> /dev/null | grep -x "$version"; then
+              echo "$name $version is on npm"
+            elif ! npm stage publish "./$1" --provenance --access public; then
+              failed=1
+            fi
           }
           for dir in npm/dist/winc-wp-*; do
             stage "$dir"
           done
           stage npm/dist/winc-wp
+          exit "$failed"
       - name: Archive binaries
         run: |
           mkdir release
