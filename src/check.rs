@@ -353,6 +353,13 @@ fn walk(folder: &Path, prefix: &str, out: &mut Vec<Entry>) {
     }
 }
 
+/// Whether `message` is the warning of an older Winc about a member that the registry requires.
+fn required_by_registry(message: &str) -> bool {
+    ["manifestVersion", "type", "license"]
+        .iter()
+        .any(|key| message.starts_with(&format!("unknown key \"{key}\" is ignored")))
+}
+
 /// Runs the checks of Winc and adds its findings. Returns whether they ran.
 fn winc_findings(winc: Option<&Path>, project: &Project, report: &mut Report) -> bool {
     let run = winc::find(winc).and_then(|winc| winc::check(&winc, &project.folder));
@@ -390,11 +397,13 @@ fn winc_findings(winc: Option<&Path>, project: &Project, report: &mut Report) ->
             report.add(level, "winc.check", line);
             continue;
         };
+        let message = &line[at + length..];
+        if required_by_registry(message) {
+            continue;
+        }
         let (file, number) = location(&line[..at]);
         let file = file.strip_prefix(&folder).unwrap_or(&file).to_owned();
-        report
-            .add(level, "winc.check", &line[at + length..])
-            .at(file, number);
+        report.add(level, "winc.check", message).at(file, number);
     }
     true
 }
