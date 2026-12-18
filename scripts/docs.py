@@ -1,6 +1,7 @@
 """Writes templates/docs.md from the English plugin docs: a map of every page and the reference pages.
 Also writes templates/explain.tsv, the permissions and protocol error codes that docs.md lacks, as
-tab separated kind, term, page below the docs address and text.
+tab separated kind, term, page below the docs address and text. And writes templates/docs.zip, every
+page as it is in one deterministic archive that wp docs searches.
 
 Usage: python3 scripts/docs.py PATH/TO/winc-plugin-docs/content/en/docs
 """
@@ -8,12 +9,14 @@ Usage: python3 scripts/docs.py PATH/TO/winc-plugin-docs/content/en/docs
 import pathlib
 import re
 import sys
+import zipfile
 
 SITE = "https://niox1337.github.io/winc-plugin-docs"
 ROOT = pathlib.Path(sys.argv[1])
 TEMPLATES = pathlib.Path(__file__).resolve().parent.parent / "templates"
 OUT = TEMPLATES / "docs.md"
 EXPLAIN = TEMPLATES / "explain.tsv"
+ARCHIVE = TEMPLATES / "docs.zip"
 
 
 def split(path):
@@ -114,3 +117,12 @@ for code, meaning, notes in table("code-plugins/protocol.md", "### Error codes r
     )
 EXPLAIN.write_text("".join("\t".join(row) + "\n" for row in explain), encoding="utf-8")
 print(f"wrote {EXPLAIN} ({EXPLAIN.stat().st_size} bytes)")
+
+with zipfile.ZipFile(ARCHIVE, "w") as archive:
+    for page in sorted(ROOT.rglob("*.md"), key=lambda p: p.relative_to(ROOT).as_posix()):
+        entry = zipfile.ZipInfo(page.relative_to(ROOT).as_posix(), (1980, 1, 1, 0, 0, 0))
+        entry.compress_type = zipfile.ZIP_DEFLATED
+        entry.create_system = 3
+        entry.external_attr = 0o644 << 16
+        archive.writestr(entry, page.read_bytes(), compresslevel=9)
+print(f"wrote {ARCHIVE} ({ARCHIVE.stat().st_size} bytes)")

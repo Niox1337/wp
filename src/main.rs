@@ -6,6 +6,7 @@ mod build;
 mod check;
 mod dev;
 mod development;
+mod docs;
 mod edit;
 mod explain;
 mod git;
@@ -40,6 +41,7 @@ fn usage() -> String {
          test [FOLDER]    Run the process of a code plugin against a pretend Winc\n  \
          dev [FOLDER]     Open a separate Winc with the plugin loaded for manual testing\n  \
          lint [FOLDER]    Run the linters and format checks of the process language\n  \
+         docs QUERY       Search the plugin docs offline or print one page\n  \
          locale [FOLDER]  List, add, fill, export and import the languages of a plugin\n  \
          explain TERM     Say what a field, permission, check code or error code means\n  \
          pack [FOLDER]    Pack the plugin into an archive and check it\n  \
@@ -80,6 +82,7 @@ fn main() -> ExitCode {
         Some("test") => test::run(&args[1..]),
         Some("dev") => dev::run(&args[1..]),
         Some("lint") => lint::run(&args[1..]),
+        Some("docs") => docs::run(&args[1..]),
         Some("locale") => locale::run(&args[1..]),
         Some("explain") => explain::run(&args[1..]),
         Some("pack") => pack::run(&args[1..]),
