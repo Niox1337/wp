@@ -138,7 +138,7 @@ fn files(plugin: &Plugin) -> Vec<(String, String)> {
     files
 }
 
-/// How to share the plugin: Winc Registry, then a ZIP or a Git URL.
+/// How to share the plugin: Winc Registry, then a ZIP.
 fn publish(plugin: &Plugin, directory: &str) -> String {
     let mut text = String::from(
         "Winc Registry lists plugins for everyone to install from Winc. It installs this folder \
@@ -190,9 +190,9 @@ fn publish(plugin: &Plugin, directory: &str) -> String {
          {binaries}commit, and open a pull request that changes `version` and `commit` in the \
          registration.\n\n\
          Without the registry:\n\n\
-         - `winc plugin pack` checks the folder and writes `{id}-0.1.0.zip`, which anyone can \
-         install with \"Choose ZIP Archive\" in the \"Add Plugin\" menu.\n\
-         - Users of a Git repository install it with \"Install from Git URL\".\n",
+         `winc plugin pack` checks the folder and writes `{id}-0.1.0.zip`, which anyone can install \
+         with \"Choose ZIP Archive\" in the \"Add Plugin\" menu. \"Install from Git URL\" does not find \
+         plugins in `plugins/<folder>`.\n",
         id = plugin.id,
         binaries = if built {
             "publish new archives and point `main.binaries` at them when the program changes, "

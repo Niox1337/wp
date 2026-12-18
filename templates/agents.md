@@ -107,6 +107,7 @@ It installs the plugin folder exactly as it is at a pinned commit. Publish only 
 2. `wp publish plugins/<name>` writes `plugins/<id>.toml` for the registry from the manifest and the GitHub
    repository and opens the pull request. Maintainers review it before it is listed.
 
-Without the registry, `winc plugin pack plugins/<name>` writes a ZIP that users install with "Choose ZIP
-Archive", and a public Git repository can be installed with "Install from Git URL".
+Without the registry, `wp pack plugins/<name>` writes a ZIP that users install with "Choose ZIP Archive".
+"Install from Git URL" finds plugins only at the root of a repository or one folder below it, so it does not
+find `plugins/<name>`.
 
