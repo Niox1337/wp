@@ -117,6 +117,11 @@ impl Project {
             .collect())
     }
 
+    /// Whether the plugin is in the official plugins repository.
+    pub fn official(&self) -> bool {
+        crate::git::official(&self.folder)
+    }
+
     /// The folder of the plugin's tests: `<root>/tests/<plugin folder name>`.
     pub fn tests_dir(&self) -> PathBuf {
         self.root

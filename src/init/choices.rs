@@ -168,6 +168,8 @@ pub const FLAGS: &[&str] = &[
     "capabilities",
     "documents-languages",
     "repository",
+    "folder",
+    "section",
 ];
 
 pub fn text_problem(text: &str) -> Result<(), String> {
@@ -201,6 +203,14 @@ pub fn plugin_id(id: &str) -> Result<(), String> {
 pub fn new_plugin_id(id: &str) -> Result<(), String> {
     plugin_id(id)?;
     folder_problem(&plugin_folder(id)).map_or(Ok(()), Err)
+}
+
+/// Checks the folder of an official plugin: no dots, and its id `winc.<folder>` is valid and free.
+pub fn new_folder(folder: &str) -> Result<(), String> {
+    if folder.contains('.') {
+        return Err("Use no dots in the folder name.".to_owned());
+    }
+    new_plugin_id(&format!("winc.{folder}"))
 }
 
 pub fn display_name(name: &str) -> Result<(), String> {

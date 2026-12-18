@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::args::{self, Args, Spec};
 use crate::build::shown;
-use crate::git::{Repo, gh};
+use crate::git::{OFFICIAL, Repo, gh};
 use crate::project::Project;
 use crate::steps::Steps;
 use crate::style;
@@ -85,8 +85,6 @@ fn help() -> String {
 
 /// The registry that registrations go to.
 const REGISTRY: &str = "DEEIX-AI/winc-registry";
-/// The repository of the official plugins, which registers without numeric ids.
-const OFFICIAL: &str = "DEEIX-AI/winc-plugins";
 
 /// The plugin that a run works on.
 struct Context {

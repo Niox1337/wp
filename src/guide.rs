@@ -32,7 +32,8 @@ fn help() -> String {
                  run in a plugin or in plugins/. The generated text sits between the lines\n\
                  <!-- wp:guide --> and <!-- /wp:guide -->, and a refresh replaces only that text, so what you\n\
                  wrote outside stays. A guide without the lines is replaced as a whole only after you\n\
-                 agree, and with --yes or without a terminal that fails and names the file.",
+                 agree, and with --yes or without a terminal that fails and names the file. It stops in the\n\
+                 official plugins repository, which keeps no guide.",
             ),
             (
                 "Flags",
@@ -122,6 +123,9 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(root) => root,
         Err(error) => return args.fail(&error),
     };
+    if crate::git::official(&root) {
+        return args.fail("the official plugins repository keeps no guide for coding agents");
+    }
     let existing: Vec<&str> = FILES
         .into_iter()
         .filter(|name| fs::read_to_string(root.join(name)).is_ok_and(|text| text != IMPORT))

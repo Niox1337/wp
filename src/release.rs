@@ -44,7 +44,8 @@ fn help() -> String {
                 "Needs a clean working tree on the default branch. Writes the version into plugin.json,\n\
                  Cargo.toml and package.json, adds a CHANGELOG.md section, and runs wp check and wp test. For a\n\
                  compiled process it packs one archive per platform and fills in main.binaries. Then it commits,\n\
-                 tags and asks before it pushes and creates the GitHub release.",
+                 tags and asks before it pushes and creates the GitHub release. It stops in the official\n\
+                 plugins repository, which has no tag or release per plugin.",
             ),
             (
                 "Flags",
@@ -98,6 +99,9 @@ pub fn run(args: &[String]) -> ExitCode {
 
 fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
     let project = Project::open(args.positionals.first().map(Path::new))?;
+    if project.official() {
+        return Err("the official plugins repository has no tag or release per plugin, wp publish pins a commit instead".to_owned());
+    }
     let repo = Repo::open(&project.folder)?;
     let id = project.id().to_owned();
     steps.section(

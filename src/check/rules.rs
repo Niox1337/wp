@@ -116,7 +116,7 @@ pub fn registry(ctx: &Ctx, report: &mut Report) {
         at(finding, "id");
         finding.docs(PUBLISH);
     }
-    if id.starts_with("winc.") {
+    if id.starts_with("winc.") && !ctx.project.official() {
         let finding = report.add(
             Level::Note,
             "registry.official-namespace",

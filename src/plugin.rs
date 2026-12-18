@@ -26,6 +26,9 @@ pub struct Plugin {
     pub license: License,
     /// What the plugin contains.
     pub kind: Kind,
+    /// Whether the plugin goes into the official plugins repository, which has no
+    /// `DEVELOPMENT.md` and translates the locale file and the README.
+    pub official: bool,
 }
 
 /// The license of a plugin.
@@ -232,6 +235,9 @@ impl Plugin {
             ("plugin.json".to_owned(), pretty(&self.manifest())),
             ("locales/en-US.json".to_owned(), pretty(&self.locale())),
         ];
+        if self.official {
+            files.push(("locales/zh-CN.json".to_owned(), pretty(&self.locale())));
+        }
         match &self.kind {
             Kind::Declarative(declarative) => {
                 if let Some(language) = &declarative.snippets {
@@ -240,7 +246,20 @@ impl Plugin {
             }
             Kind::Code(code) => files.extend(self.code_files(code)),
         }
-        files.push(("README.md".to_owned(), self.readme()));
+        if self.official {
+            let readme = self.readme();
+            for (path, links) in [
+                ("README.md", "English · [简体中文](README.zh-CN.md)"),
+                ("README.zh-CN.md", "[English](README.md) · 简体中文"),
+            ] {
+                files.push((
+                    path.to_owned(),
+                    readme.replacen("\n\n", &format!("\n\n{links}\n\n"), 1),
+                ));
+            }
+        } else {
+            files.push(("README.md".to_owned(), self.readme()));
+        }
         files.push((
             "CHANGELOG.md".to_owned(),
             "# Changelog\n\n## 0.1.0\n\n- First version.\n".to_owned(),
@@ -248,10 +267,12 @@ impl Plugin {
         if let Some(text) = self.license.text() {
             files.push(("LICENSE".to_owned(), text));
         }
-        files.push((
-            "DEVELOPMENT.md".to_owned(),
-            crate::development::render(self, directory),
-        ));
+        if !self.official {
+            files.push((
+                "DEVELOPMENT.md".to_owned(),
+                crate::development::render(self, directory),
+            ));
+        }
         files
     }
 

@@ -3,6 +3,7 @@
 mod audit;
 pub mod codes;
 pub mod notices;
+mod official;
 pub mod rules;
 mod scan;
 
@@ -40,6 +41,10 @@ fn help() -> String {
                  process that runs from source, the license text, vendored code, and what the README says about\n\
                  programs and platforms. Explains what each permission allows, and looks for network use,\n\
                  telemetry, code loaded at run time, shell subprocesses, minified source and secrets.\n\
+                 \n\
+                 In the official plugins repository it also runs scripts/validate.py and reports its lines\n\
+                 for this plugin as official.validate, and leaves out the note about the reserved winc.\n\
+                 namespace.\n\
                  \n\
                  wp explain CODE tells what a finding means.\n\
                  \n\
@@ -301,6 +306,7 @@ pub fn inspect(project: &Project, winc: Option<&Path>) -> (Report, Vec<Permissio
     rules::code(&ctx, &mut report);
     notices::run(&ctx, &mut report);
     scan::run(&ctx, &mut report);
+    official::validate(project, &mut report);
     let permissions = audit::permissions(project);
     (report, permissions)
 }

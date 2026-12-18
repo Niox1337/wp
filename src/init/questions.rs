@@ -1,6 +1,9 @@
 //! The questions of `wp init`, in the order they are asked.
 
+use std::fs;
 use std::path::Path;
+
+use inquire::InquireError;
 
 use crate::plugin::{
     Bar, CODE_WINC, Code, Command, Declarative, FileType, Kind, License, Page, Plugin, Runtime,
@@ -10,7 +13,9 @@ use crate::winc;
 
 use super::ask::{Answer, Asker, Options, Question, anything};
 use super::choices::*;
-use super::{Agent, Plan, is_empty_repository, plugin_folder};
+use super::official::{self, HOLDER};
+use super::{Agent, Plan, is_empty_repository, plugin_folder, root_dir};
+use crate::git;
 use crate::project::repository_root;
 
 /// The Winc versions a declarative plugin supports when `winc --version` is unavailable.
@@ -18,6 +23,7 @@ const DECLARATIVE_WINC: &str = ">=0.3.601";
 
 /// Asks every question. Returns `None` when the author declines the final confirmation.
 pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> {
+    let official = git::official(&root_dir());
     asker.section(
         "Identity",
         "The id is permanent: Winc uses it to find updates and to keep the user's settings.\n\
@@ -33,16 +39,29 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
         },
         display_name,
     )?;
-    let id = asker.text(
-        &Question {
-            initial: &default_id(&name),
-            placeholder: "acme.word-count",
-            help: "two or more parts joined by dots, starting with a name you own. winc.* is for \
-                   official plugins.",
-            ..Question::new("id", "Plugin id")
-        },
-        new_plugin_id,
-    )?;
+    let id = if official {
+        let folder = asker.text(
+            &Question {
+                initial: &slug(&name),
+                placeholder: "word-count",
+                help: "the folder in plugins/. The id is winc. and the folder name.",
+                ..Question::new("folder", "Plugin folder")
+            },
+            new_folder,
+        )?;
+        format!("winc.{folder}")
+    } else {
+        asker.text(
+            &Question {
+                initial: &default_id(&name),
+                placeholder: "acme.word-count",
+                help: "two or more parts joined by dots, starting with a name you own. winc.* is for \
+                       official plugins.",
+                ..Question::new("id", "Plugin id")
+            },
+            new_plugin_id,
+        )?
+    };
     let description = asker.text(
         &Question {
             default: Some(""),
@@ -52,31 +71,43 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
         anything,
     )?;
 
-    asker.section(
-        "Kind",
-        "A declarative plugin is only a manifest: Winc reads it and runs the programs it names.\n\
-         A code plugin also has a process you write, which can draw pages and react to edits.",
-    );
-    let code = asker.choose("kind", "What kind of plugin is it?", KINDS, None)? == 1;
+    let code = if official {
+        false
+    } else {
+        asker.section(
+            "Kind",
+            "A declarative plugin is only a manifest: Winc reads it and runs the programs it names.\n\
+             A code plugin also has a process you write, which can draw pages and react to edits.",
+        );
+        asker.choose("kind", "What kind of plugin is it?", KINDS, None)? == 1
+    };
     let kind = if code {
         Kind::Code(ask_code(asker)?)
     } else {
         Kind::Declarative(ask_declarative(asker, &name)?)
     };
 
-    let license = ask_license(asker)?;
+    let license = if official {
+        License::Mit(HOLDER.to_owned())
+    } else {
+        ask_license(asker)?
+    };
 
-    asker.section(
-        "Coding agent",
-        "wp writes a guide for your agent at the repository root: the rules its code must follow,\n\
-         how to test and publish, and the plugin reference. A guide that exists is kept.",
-    );
-    let agent = Agent::from_choice(asker.choose(
-        "agent",
-        "Which coding agent will you use?",
-        AGENTS,
-        Some(0),
-    )?);
+    let agent = if official {
+        Agent::None
+    } else {
+        asker.section(
+            "Coding agent",
+            "wp writes a guide for your agent at the repository root: the rules its code must follow,\n\
+             how to test and publish, and the plugin reference. A guide that exists is kept.",
+        );
+        Agent::from_choice(asker.choose(
+            "agent",
+            "Which coding agent will you use?",
+            AGENTS,
+            Some(0),
+        )?)
+    };
 
     let folder = plugin_folder(&id);
     let repository = if is_empty_repository(&repository_root(&folder)) {
@@ -95,10 +126,19 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
     } else {
         false
     };
+    let readme = if official {
+        ask_readme(asker, &name, &id, &description)?
+    } else {
+        None
+    };
 
     asker.finish(FLAGS)?;
 
-    let (winc, detected) = winc_range(code, winc_flag);
+    let (winc, detected) = if official {
+        (official::WINC.to_owned(), false)
+    } else {
+        winc_range(code, winc_flag)
+    };
     let plugin = Plugin {
         id,
         name,
@@ -106,9 +146,17 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
         winc,
         license,
         kind,
+        official,
     };
     if !asker.quiet() {
-        super::summary(&plugin, &folder, agent, repository, detected);
+        super::summary(
+            &plugin,
+            &folder,
+            agent,
+            repository,
+            detected,
+            readme.is_some(),
+        );
     }
     let confirmed = asker.confirm("Create the plugin?")?;
     Ok(confirmed.then_some(Plan {
@@ -116,7 +164,37 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
         folder,
         agent,
         repository,
+        readme,
     }))
+}
+
+/// Asks which table of the root `README.md` lists the plugin and returns the README with its row.
+/// Returns `None` when the README has no tables of plugins.
+fn ask_readme(
+    asker: &mut Asker,
+    name: &str,
+    id: &str,
+    description: &str,
+) -> Answer<Option<String>> {
+    let root = root_dir();
+    let sections = official::sections_in(&root);
+    if sections.is_empty() {
+        return Ok(None);
+    }
+    asker.section(
+        "README",
+        "The README at the repository root lists every plugin in a table. Pick the one for this plugin.",
+    );
+    let options: Vec<(&str, &str)> = sections
+        .iter()
+        .map(|section| (section.as_str(), section.as_str()))
+        .collect();
+    let index = asker.choose("section", "Which table lists it?", &options, None)?;
+    let text = fs::read_to_string(root.join("README.md"))
+        .map_err(|error| InquireError::Custom(error.to_string().into()))?;
+    official::add_row(&text, &sections[index], name, id, description)
+        .map(Some)
+        .map_err(|error| InquireError::Custom(error.into()))
 }
 
 /// Asks for the license of the plugin.
@@ -170,17 +248,19 @@ fn git_user() -> String {
         .unwrap_or_default()
 }
 
+/// `text` in lowercase with `-` between its words.
+fn slug(text: &str) -> String {
+    text.to_lowercase()
+        .split(|char: char| !char.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 /// The id suggested for `name`: the git user name and the plugin name in lowercase with `-`
 /// between words, or an empty text when they do not make a valid id.
 fn default_id(name: &str) -> String {
-    let part = |text: &str| {
-        text.to_lowercase()
-            .split(|char: char| !char.is_ascii_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .collect::<Vec<_>>()
-            .join("-")
-    };
-    let id = format!("{}.{}", part(&git_user()), part(name));
+    let id = format!("{}.{}", slug(&git_user()), slug(name));
     if registry_id(&id) { id } else { String::new() }
 }
 

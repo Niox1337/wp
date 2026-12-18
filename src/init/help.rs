@@ -44,6 +44,19 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Official plugins repository",
+        &[
+            (
+                "--folder NAME",
+                "The folder in plugins/, which makes the id winc.NAME (default: the plugin name in lowercase with - between words)",
+            ),
+            (
+                "--section TEXT",
+                "The heading of the README table that lists the plugin",
+            ),
+        ],
+    ),
+    (
         "Declarative plugins",
         &[
             (
@@ -143,6 +156,9 @@ pub fn text() -> String {
     let mut text = format!(
         "{} ask about a new plugin step by step and write it\n\n{}\n  wp init [OPTIONS]\n\n\
          The plugin goes into plugins/<last part of the id> in the current folder.\n\n\
+         In the official plugins repository (a remote is DEEIX-AI/winc-plugins) the plugin is declarative with\n\
+         the id winc.<folder> and the license of the repository, wp asks about neither, and writes the\n\
+         files of the other plugins there. It adds a row to the table of the README that lists the plugin.\n\n\
          Every question has a flag, and a question whose flag is given is not asked. Without a\n\
          terminal, or with --yes, a question without a flag takes its default, or fails naming the\n\
          flag when it has none. A flag that the other answers make useless is an error.\n",

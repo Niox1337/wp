@@ -63,6 +63,25 @@ pub fn gh(dir: &Path, args: &[&str], input: Option<&str>) -> Result<String, Stri
     capture("gh", dir, args, input)
 }
 
+/// The repository of the official plugins, which registers without numeric ids.
+pub const OFFICIAL: &str = "DEEIX-AI/winc-plugins";
+
+/// Whether the repository that holds `dir` has the official plugins repository as a remote, as a
+/// clone of it and a fork with an upstream do.
+pub fn official(dir: &Path) -> bool {
+    let urls = capture(
+        "git",
+        dir,
+        &["config", "--get-regexp", r"^remote\..*\.url$"],
+        None,
+    );
+    urls.is_ok_and(|urls| {
+        (urls.lines().filter_map(|line| line.split_once(' ')))
+            .filter_map(|(_, url)| github(url))
+            .any(|(owner, name)| format!("{owner}/{name}") == OFFICIAL)
+    })
+}
+
 /// The git repository that holds a plugin folder.
 pub struct Repo {
     /// The root of the working tree.

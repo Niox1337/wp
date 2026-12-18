@@ -3,6 +3,7 @@
 pub mod ask;
 pub mod choices;
 mod help;
+mod official;
 mod questions;
 mod repository;
 
@@ -59,6 +60,8 @@ const SPEC: Spec = Spec {
         ("capabilities", true),
         ("documents-languages", true),
         ("repository", true),
+        ("folder", true),
+        ("section", true),
     ],
     help: help::text,
 };
@@ -128,6 +131,8 @@ struct Plan {
     agent: Agent,
     /// Whether the repository gets its README, `.gitignore` and workflow too.
     repository: bool,
+    /// The text of the root `README.md` with the row of the plugin, in the official repository.
+    readme: Option<String>,
 }
 
 /// The coding agent the author uses, which decides the guide files wp writes.
@@ -192,6 +197,12 @@ fn plugin_folder(id: &str) -> PathBuf {
     PathBuf::from(format!("{root}plugins/{last}"))
 }
 
+/// The repository root that a new plugin goes into: the current folder, or its parent when the
+/// current folder is `plugins`.
+fn root_dir() -> PathBuf {
+    dir_of(&repository_root(&plugin_folder("x")))
+}
+
 /// Why `folder` cannot take a new plugin, or `None` when it can.
 fn folder_problem(folder: &Path) -> Option<String> {
     match fs::read_dir(folder) {
@@ -205,7 +216,14 @@ fn folder_problem(folder: &Path) -> Option<String> {
 }
 
 /// Prints what wp is about to write.
-fn summary(plugin: &Plugin, folder: &Path, agent: Agent, repository: bool, detected: bool) {
+fn summary(
+    plugin: &Plugin,
+    folder: &Path,
+    agent: Agent,
+    repository: bool,
+    detected: bool,
+    readme: bool,
+) {
     style::section("Summary", "");
     let row =
         |label: &str, value: &str| println!("  {} {value}", style::dim(&format!("{label:<8}")));
@@ -223,7 +241,9 @@ fn summary(plugin: &Plugin, folder: &Path, agent: Agent, repository: bool, detec
     if repository {
         row("repo", &style::code(&repository::NAMES.join(", ")));
     }
-    let source = if detected {
+    let source = if plugin.official {
+        "as in the official plugins"
+    } else if detected {
         "from winc --version"
     } else {
         "winc was not found"
@@ -232,6 +252,12 @@ fn summary(plugin: &Plugin, folder: &Path, agent: Agent, repository: bool, detec
         "winc",
         &format!("{}  {}", plugin.winc, style::dim(&format!("({source})"))),
     );
+    if readme {
+        row(
+            "readme",
+            "a row is added to the README.md at the repository root",
+        );
+    }
     match &plugin.kind {
         Kind::Declarative(declarative) => {
             row("kind", "declarative");
@@ -275,6 +301,9 @@ fn write(plan: &Plan) -> std::io::Result<Vec<PathBuf>> {
         } else {
             fs::write(path, text)?;
         }
+    }
+    if let Some(text) = &plan.readme {
+        fs::write(root.join("README.md"), text)?;
     }
     if plan.repository {
         let texts = repository::files(
@@ -340,6 +369,14 @@ fn report(plan: &Plan, kept: &[PathBuf]) {
             );
         }
     }
+    if plan.readme.is_some() {
+        println!(
+            "  {} {} {}",
+            style::dim("~"),
+            style::code(&root.join("README.md").display().to_string()),
+            style::dim("row added")
+        );
+    }
     if plan.repository {
         for name in repository::NAMES {
             println!(
@@ -351,8 +388,12 @@ fn report(plan: &Plan, kept: &[PathBuf]) {
     }
     style::section(
         "Next steps",
-        "DEVELOPMENT.md in the folder has these steps, how to publish the plugin and links\n\
-         for everything it uses.",
+        if plan.plugin.official {
+            ""
+        } else {
+            "DEVELOPMENT.md in the folder has these steps, how to publish the plugin and links\n\
+             for everything it uses."
+        },
     );
     for (index, step) in try_steps(&plan.plugin, &folder).iter().enumerate() {
         println!(

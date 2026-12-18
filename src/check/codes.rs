@@ -22,6 +22,11 @@ pub const CODES: &[(&str, &str, &str)] = &[
         "Winc was not found or its check failed to start, so only the checks of wp ran",
     ),
     (
+        "official.validate",
+        PUBLISH,
+        "A line of scripts/validate.py of the official plugins repository about this plugin, or a note that python3 could not run it",
+    ),
+    (
         "registry.manifest-version",
         PUBLISH,
         "manifestVersion is not the integer 1, which the registry requires",
