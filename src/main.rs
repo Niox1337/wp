@@ -1,5 +1,6 @@
 //! wp: a guided command-line tool for writing Winc plugins.
 
+mod add;
 mod args;
 mod build;
 mod check;
@@ -32,6 +33,7 @@ fn usage() -> String {
         "{} a guided tool for writing Winc plugins\n\n\
          {}\n  wp <command>\n\n\
          {}\n  init             Ask about a new plugin step by step and write it into plugins/\n  \
+         add [WHAT]       Add a contribution or capability to an existing plugin\n  \
          build [FOLDER]   Build the process of a code plugin into .winc-bin\n  \
          check [FOLDER]   Report problems in a plugin folder before it is loaded or published\n  \
          test [FOLDER]    Run the process of a code plugin against a pretend Winc\n  \
@@ -70,6 +72,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("init") => init::run(&args[1..]),
+        Some("add") => add::run(&args[1..]),
         Some("build") => build::run(&args[1..]),
         Some("check") => check::run(&args[1..]),
         Some("test") => test::run(&args[1..]),

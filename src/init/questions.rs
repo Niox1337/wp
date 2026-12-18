@@ -437,7 +437,7 @@ fn ask_code(asker: &mut Asker) -> Answer<Code> {
 }
 
 /// A language identifier such as `rust`, or `*` when `any` allows every language.
-fn language(asker: &mut Asker, flag: &'static str, message: &str, any: bool) -> Answer<String> {
+pub fn language(asker: &mut Asker, flag: &'static str, message: &str, any: bool) -> Answer<String> {
     let help = if any {
         "an id such as rust, python or markdown, or * for every language"
     } else {
@@ -455,7 +455,7 @@ fn language(asker: &mut Asker, flag: &'static str, message: &str, any: bool) -> 
 }
 
 /// A command line split into words. The first word is the program.
-fn words(
+pub fn words(
     asker: &mut Asker,
     flag: &'static str,
     message: &str,
@@ -476,7 +476,7 @@ fn words(
 }
 
 /// An optional keyboard shortcut such as `ctrl+alt+h`.
-fn shortcut(asker: &mut Asker, message: &str, default: &str) -> Answer<Option<String>> {
+pub fn shortcut(asker: &mut Asker, message: &str, default: &str) -> Answer<Option<String>> {
     let key = asker
         .text(
             &Question {

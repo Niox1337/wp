@@ -1,0 +1,679 @@
+//! `wp add`: adds one contribution or capability to an existing plugin.
+//!
+//! Each kind of addition is a function that asks its questions and records the changes it needs
+//! in a [`Ctx`]. Nothing is written until every change has been built in memory.
+
+mod code;
+mod declarative;
+mod handler;
+mod help;
+
+use std::fs;
+use std::path::Path;
+use std::process::ExitCode;
+
+use inquire::InquireError;
+use serde_json::{Value, json};
+
+use crate::args::{self, Args, Spec};
+use crate::build::shown;
+use crate::development::DOCS;
+use crate::edit;
+use crate::init::ask::{Answer, Asker, Question};
+use crate::project::{Kind, Project, strip_jsonc};
+use crate::style;
+
+use handler::{Handler, Hint};
+
+#[rustfmt::skip]
+const SPEC: Spec = Spec {
+    usage: "wp add [WHAT] [FOLDER] [--flag VALUE ...]  (wp add --help lists WHAT and the flags)",
+    positionals: 2,
+    flags: &[
+        ("id", true), ("title", true), ("program", true), ("args", true), ("in", true),
+        ("target", true), ("where", true), ("key", true), ("language", true), ("languages", true),
+        ("extensions", true), ("patterns", true), ("command", true), ("name", true),
+        ("appearance", true), ("type", true), ("default", true), ("options", true),
+        ("fields", true), ("regexp", true), ("groups", true), ("url", true),
+    ],
+    help: help::text,
+};
+
+/// One kind of addition.
+struct What {
+    name: &'static str,
+    about: &'static str,
+    /// Whether it needs a code plugin.
+    code: bool,
+    run: fn(&mut Ctx) -> Answer<()>,
+}
+
+const fn any(name: &'static str, about: &'static str, run: fn(&mut Ctx) -> Answer<()>) -> What {
+    What {
+        name,
+        about,
+        code: false,
+        run,
+    }
+}
+
+const fn only_code(
+    name: &'static str,
+    about: &'static str,
+    run: fn(&mut Ctx) -> Answer<()>,
+) -> What {
+    What {
+        name,
+        about,
+        code: true,
+        run,
+    }
+}
+
+#[rustfmt::skip]
+const WHATS: &[What] = &[
+    any("command", "A command that runs a program", declarative::command),
+    any("button", "A button on a bar that runs a command, page or action", declarative::button),
+    any("menu", "A menu item that runs a command, page or action", declarative::menu),
+    any("keybinding", "A keyboard shortcut for a command, page or action", declarative::keybinding),
+    any("snippets", "A snippet file for a language", declarative::snippets),
+    any("formatter", "A formatter for a language", declarative::formatter),
+    any("fixer", "An automatic fix command for a language", declarative::fixer),
+    any("server", "A language server for a language", declarative::server),
+    any("filetype", "File extensions for an existing language", declarative::filetype),
+    any("language", "A new language with its file extensions", declarative::language_definition),
+    any("grammar", "A new language with a syntax highlighting rule file", declarative::grammar),
+    any("theme", "A color theme", declarative::theme),
+    any("icons", "A file icon for some extensions", declarative::icons),
+    any("setting", "A setting the user changes", declarative::setting),
+    any("input", "A value asked before a command runs", declarative::input),
+    any("dialog", "A dialog that gathers settings and inputs", declarative::dialog),
+    any("problem-pattern", "A named pattern that finds problems in command output", declarative::problem_pattern),
+    any("requires", "A program the plugin needs on the machine", declarative::requires),
+    only_code("page", "A page in a tab, the sidebar or the bottom panel", code::page),
+    only_code("documents", "Follow open documents of some languages", code::documents),
+    only_code("completion", "Add items to the completion list", code::completion),
+    only_code("action", "A shortcut that sends an action to the process", code::action),
+    only_code("decorations", "Colors and change markers on documents", code::decorations),
+    only_code("document-view", "A preview page next to documents of some languages", code::document_view),
+    only_code("file-page", "A page that opens files by name, like *.csv", code::file_page),
+    only_code("terminal", "Run a program in a terminal tab", code::terminal),
+    only_code("edit", "Change documents through the editor", code::edit),
+];
+
+/// A change to `plugin.json`.
+enum Edit {
+    /// Adds a value at the end of the array at the path.
+    Push(Vec<String>, Value),
+    /// Sets the member at the path.
+    Set(Vec<String>, Value),
+}
+
+/// What an addition collects while it runs.
+struct Ctx<'a, 'b> {
+    asker: &'b mut Asker<'a>,
+    project: &'b Project,
+    /// Whether the plugin has `locales/en-US.json`, which then holds the texts.
+    localized: bool,
+    edits: Vec<Edit>,
+    /// Locale keys with their English text.
+    texts: Vec<(String, String)>,
+    /// New files: path in the plugin folder and content.
+    files: Vec<(String, String)>,
+    permissions: Vec<Value>,
+    hint: Option<Hint>,
+}
+
+/// A failure of the command, shown as it is.
+fn fail<T>(message: impl Into<String>) -> Answer<T> {
+    Err(InquireError::Custom(message.into().into()))
+}
+
+/// The text of the string member `name` of `item`.
+fn field<'v>(item: &'v Value, name: &str) -> Option<&'v str> {
+    item.get(name).and_then(Value::as_str)
+}
+
+/// `text` in lowercase with `-` between words.
+fn slug(text: &str) -> String {
+    text.to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// Like [`slug`], and `fallback` when nothing is left.
+fn slug_or(text: &str, fallback: &str) -> String {
+    Some(slug(text))
+        .filter(|slug| !slug.is_empty())
+        .unwrap_or_else(|| fallback.to_owned())
+}
+
+/// Whether `id` is an identifier of a command, page or dialog.
+fn identifier(id: &str) -> Result<(), String> {
+    if !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b))
+    {
+        Ok(())
+    } else {
+        Err("Use lowercase letters, digits, - and _ in an id.".to_owned())
+    }
+}
+
+/// Whether `text` is a key of a setting, an input or a named pattern.
+fn key_name(text: &str) -> Result<(), String> {
+    let mut chars = text.chars();
+    let ok = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c));
+    if ok {
+        Ok(())
+    } else {
+        Err("Start with a letter, then use letters, digits, . - and _.".to_owned())
+    }
+}
+
+/// The kind of a permission: the text itself, or the `kind` member of an object.
+fn permission_kind(permission: &Value) -> Option<&str> {
+    permission.as_str().or_else(|| field(permission, "kind"))
+}
+
+/// The short name of a permission, for the report.
+fn permission_name(permission: &Value) -> String {
+    match (permission_kind(permission), field(permission, "command")) {
+        (Some(kind), Some(command)) => format!("{kind} {command}"),
+        (Some(kind), None) => kind.to_owned(),
+        _ => permission.to_string(),
+    }
+}
+
+impl Ctx<'_, '_> {
+    fn manifest(&self) -> &Value {
+        self.project.manifest()
+    }
+
+    fn plugin_id(&self) -> &str {
+        self.project.id()
+    }
+
+    fn name(&self) -> String {
+        self.project.name()
+    }
+
+    /// The array at the JSON pointer, or nothing.
+    fn items(&self, pointer: &str) -> &[Value] {
+        (self.manifest().pointer(pointer))
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
+    /// Whether an item of the array at the pointer has `value` in its text member `field`.
+    fn has(&self, pointer: &str, field_name: &str, value: &str) -> bool {
+        (self.items(pointer).iter()).any(|item| field(item, field_name) == Some(value))
+    }
+
+    fn push(&mut self, path: &[&str], value: Value) {
+        let path = path.iter().map(|part| (*part).to_owned()).collect();
+        self.edits.push(Edit::Push(path, value));
+    }
+
+    fn set(&mut self, path: &[&str], value: Value) {
+        let path = path.iter().map(|part| (*part).to_owned()).collect();
+        self.edits.push(Edit::Set(path, value));
+    }
+
+    /// The manifest value for `text`: a `%key%` reference when the plugin has an English locale
+    /// file that gets the text, the text itself otherwise. A text that is already a reference stays.
+    fn text(&mut self, key: &str, text: &str) -> Value {
+        if text.len() > 1 && text.starts_with('%') && text.ends_with('%') {
+            return json!(text);
+        }
+        if !self.localized {
+            return json!(text);
+        }
+        self.texts.push((key.to_owned(), text.to_owned()));
+        json!(format!("%{key}%"))
+    }
+
+    /// Queues a new file. An existing file is never overwritten.
+    fn file(&mut self, path: &str, text: String) -> Answer<()> {
+        if self.project.folder.join(path).exists()
+            || self.files.iter().any(|(file, _)| file == path)
+        {
+            return fail(format!(
+                "{path} exists already, wp never overwrites a file."
+            ));
+        }
+        self.files.push((path.to_owned(), text));
+        Ok(())
+    }
+
+    /// Queues a permission unless the manifest or an earlier change has it.
+    fn permit(&mut self, permission: Value) {
+        let have = self.items("/permissions");
+        let covered = |have: &Value| match permission.as_str() {
+            Some(kind) => permission_kind(have) == Some(kind),
+            None => *have == permission || have.as_str() == Some("process"),
+        };
+        if have.iter().chain(&self.permissions).any(covered) {
+            return;
+        }
+        self.permissions.push(permission.clone());
+        self.push(&["permissions"], permission);
+    }
+
+    /// Queues the process permission that covers starting `program`.
+    fn process(&mut self, program: &str) {
+        if crate::plugin::plain_program(program) {
+            self.permit(json!({ "kind": "process", "command": program }));
+        } else {
+            self.permit(json!("process"));
+        }
+    }
+
+    /// The id from `--id`, or `derived`.
+    fn id(&mut self, derived: &str) -> Answer<String> {
+        let given = self.asker.take("id");
+        let id = given.unwrap_or(derived);
+        match (identifier(id), given) {
+            (Ok(()), _) => Ok(id.to_owned()),
+            (Err(problem), Some(_)) => fail(format!("--id: {problem}")),
+            (Err(problem), None) => fail(format!(
+                "There is no id to start from. {problem} Pass --id."
+            )),
+        }
+    }
+
+    /// Like [`Ctx::id`], and fails when an item of the array at the pointer has the id.
+    fn id_in(&mut self, derived: &str, pointer: &str, what: &str) -> Answer<String> {
+        let id = self.id(derived)?;
+        if self.has(pointer, "id", &id) {
+            return fail(format!(
+                "The {what} \"{id}\" exists already. Pass --id to name another one."
+            ));
+        }
+        Ok(id)
+    }
+
+    /// The title of the command, page or dialog a target points to, or the plugin name.
+    fn title_of(&self, target: &str) -> String {
+        let prefix = format!("{}.", self.plugin_id());
+        let find = |pointer: &str, id: &str| {
+            (self.items(pointer).iter())
+                .find(|item| field(item, "id") == Some(id))
+                .and_then(|item| field(item, "title"))
+        };
+        let title = match target.split_once(':') {
+            Some(("page", rest)) => rest
+                .strip_prefix(&prefix)
+                .and_then(|id| find("/contributes/pages", id)),
+            Some(("dialog", rest)) => rest
+                .strip_prefix(&prefix)
+                .and_then(|id| find("/contributes/dialogs", id)),
+            Some(_) => None,
+            None => find("/contributes/commands", target),
+        };
+        title.map_or_else(|| self.name(), str::to_owned)
+    }
+
+    /// Asks what a button, menu item or keybinding runs.
+    fn target(&mut self) -> Answer<String> {
+        let plugin = self.plugin_id().to_owned();
+        let mut known: Vec<String> = Vec::new();
+        for (pointer, prefix) in [
+            ("/contributes/commands", ""),
+            ("/contributes/pages", "page:"),
+            ("/contributes/dialogs", "dialog:"),
+        ] {
+            let own = if prefix.is_empty() {
+                String::new()
+            } else {
+                format!("{plugin}.")
+            };
+            known.extend(
+                (self.items(pointer).iter())
+                    .filter_map(|item| field(item, "id"))
+                    .map(|id| format!("{prefix}{own}{id}")),
+            );
+        }
+        for item in self.items("/contributes/keybindings") {
+            let command = field(item, "command").unwrap_or_default();
+            if command.starts_with("main:") && !known.iter().any(|known| known == command) {
+                known.push(command.to_owned());
+            }
+        }
+        let mut help = "a command id of this plugin, a built-in command such as format, \
+                        page:ID.PAGE, dialog:ID.DIALOG or main:ID.ACTION"
+            .to_owned();
+        if !known.is_empty() {
+            help.push_str(&format!(". This plugin has {}", known.join(", ")));
+        }
+        let target = self.asker.text(
+            &Question {
+                default: known.first().map(String::as_str),
+                help: &help,
+                ..Question::new("target", "What does it run?")
+            },
+            move |text| target_problem(&plugin, text),
+        )?;
+        let declared = match target.split_once(':') {
+            Some(("page", rest)) => Some(("/contributes/pages", rest)),
+            Some(("dialog", rest)) => Some(("/contributes/dialogs", rest)),
+            _ => None,
+        };
+        if let Some((pointer, rest)) = declared
+            && let Some(id) = rest.strip_prefix(&format!("{}.", self.plugin_id()))
+            && !self.has(pointer, "id", id)
+        {
+            return fail(format!("{target} is not declared in plugin.json."));
+        }
+        Ok(target)
+    }
+
+    /// Adds `languages` to `main.documents` and the `file` permission that tracking needs.
+    /// Returns whether a language was added.
+    fn track(&mut self, languages: &[String]) -> bool {
+        let tracked: Vec<&str> = (self.items("/main/documents").iter())
+            .filter_map(Value::as_str)
+            .collect();
+        let missing: Vec<String> = languages
+            .iter()
+            .filter(|language| !tracked.contains(&"*") && !tracked.contains(&language.as_str()))
+            .cloned()
+            .collect();
+        let exists = self.manifest().pointer("/main/documents").is_some();
+        if exists {
+            for language in &missing {
+                self.push(&["main", "documents"], json!(language));
+            }
+        } else {
+            self.set(&["main", "documents"], json!(languages));
+        }
+        self.permit(json!("file"));
+        !exists || !missing.is_empty()
+    }
+}
+
+/// Why `target` cannot be a command target of the plugin.
+fn target_problem(plugin: &str, target: &str) -> Result<(), String> {
+    if target.is_empty() || target.contains(char::is_whitespace) {
+        return Err("Write a command id or a target such as page:ID.PAGE, without spaces.".into());
+    }
+    match target.split_once(':') {
+        Some((kind @ ("page" | "dialog" | "main"), rest))
+            if !rest
+                .strip_prefix(&format!("{plugin}."))
+                .is_some_and(|name| !name.is_empty()) =>
+        {
+            Err(format!("Write {kind}:{plugin}.NAME, it names this plugin."))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A file the command wrote.
+struct Output {
+    path: String,
+    text: String,
+    created: bool,
+}
+
+/// What a finished command did.
+struct Done {
+    what: &'static str,
+    outputs: Vec<Output>,
+    permissions: Vec<Value>,
+    handler: Option<Handler>,
+}
+
+impl Ctx<'_, '_> {
+    /// Builds the new text of every file the addition touches.
+    fn outputs(&self) -> Result<Vec<Output>, String> {
+        let folder = &self.project.folder;
+        let read = |path: &str| {
+            fs::read_to_string(folder.join(path)).map_err(|error| format!("{path}: {error}"))
+        };
+        let mut text = read("plugin.json")?;
+        for change in &self.edits {
+            let (path, value, add) = match change {
+                Edit::Push(path, value) => (path, value, true),
+                Edit::Set(path, value) => (path, value, false),
+            };
+            let path: Vec<&str> = path.iter().map(String::as_str).collect();
+            let edited = if add {
+                edit::push(&text, &path, value)
+            } else {
+                edit::set(&text, &path, value)
+            };
+            text = edited.map_err(|error| format!("plugin.json: {error}"))?;
+        }
+        serde_json::from_str::<Value>(&strip_jsonc(&text))
+            .map_err(|error| format!("plugin.json would not be valid: {error}"))?;
+        let mut outputs = vec![Output {
+            path: "plugin.json".to_owned(),
+            text,
+            created: false,
+        }];
+        if !self.texts.is_empty() {
+            outputs.extend(self.locales()?);
+        }
+        outputs.extend(self.files.iter().map(|(path, text)| Output {
+            path: path.clone(),
+            text: text.clone(),
+            created: true,
+        }));
+        Ok(outputs)
+    }
+
+    /// The locale files with the new keys: `en-US.json` first, then the others with the same
+    /// English text.
+    fn locales(&self) -> Result<Vec<Output>, String> {
+        let folder = self.project.folder.join("locales");
+        let mut names: Vec<String> = fs::read_dir(&folder)
+            .map_err(|error| format!("locales: {error}"))?
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.ends_with(".json"))
+            .collect();
+        names.sort_by_key(|name| (name != "en-US.json", name.clone()));
+        let mut outputs = Vec::new();
+        for name in names {
+            let path = format!("locales/{name}");
+            let mut text = fs::read_to_string(folder.join(&name))
+                .map_err(|error| format!("{path}: {error}"))?;
+            let known: Value = serde_json::from_str(&strip_jsonc(&text))
+                .map_err(|error| format!("{path}: {error}"))?;
+            let mut changed = false;
+            for (key, english) in &self.texts {
+                if known.get(key).is_some() {
+                    if name == "en-US.json" {
+                        return Err(format!("{path} has the key \"{key}\" already."));
+                    }
+                    continue;
+                }
+                text = edit::set(&text, &[key], &json!(english))
+                    .map_err(|error| format!("{path}: {error}"))?;
+                changed = true;
+            }
+            if changed {
+                outputs.push(Output {
+                    path,
+                    text,
+                    created: false,
+                });
+            }
+        }
+        Ok(outputs)
+    }
+}
+
+/// Runs `wp add`. `args` are the arguments after `add`.
+pub fn run(args: &[String]) -> ExitCode {
+    let args = match args::parse(&SPEC, args) {
+        Ok(args) => args,
+        Err(code) => return code,
+    };
+    let json = args.flag("json");
+    let project = match Project::open(args.positionals.get(1).map(Path::new)) {
+        Ok(project) => project,
+        Err(error) => return args.fail(&error),
+    };
+    let mut asker = Asker::new(&args);
+    if asker.interactive() {
+        inquire::set_global_render_config(style::theme());
+    }
+    let done = match add(&args, &mut asker, &project) {
+        Ok(done) => done,
+        Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => {
+            if json {
+                println!("{}", json!({ "error": "cancelled" }));
+            } else {
+                println!("\n{}", style::dim("Cancelled. Nothing was written."));
+            }
+            return ExitCode::from(130);
+        }
+        Err(InquireError::Custom(error)) => return args.fail(&error.to_string()),
+        Err(error) => return args.fail(&error.to_string()),
+    };
+    if let Err(error) = write(&project, &done) {
+        return args.fail(&error);
+    }
+    if json {
+        print_json(&project, &done);
+    } else {
+        report(&project, &done);
+    }
+    ExitCode::SUCCESS
+}
+
+/// Asks what to add, runs it and builds the changes.
+fn add(args: &Args, asker: &mut Asker, project: &Project) -> Answer<Done> {
+    let code = project.kind() == Kind::Code;
+    let list = |all: bool| {
+        (WHATS.iter())
+            .filter(|what| all || !what.code || code)
+            .map(|what| what.name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let what = match args.positionals.first() {
+        Some(name) => match WHATS.iter().find(|what| what.name == name) {
+            Some(what) => what,
+            None => {
+                return fail(format!(
+                    "\"{name}\" is not something wp add knows. Use {}.",
+                    list(true)
+                ));
+            }
+        },
+        None if !asker.interactive() => {
+            return fail(format!("Say what to add. Use {}.", list(false)));
+        }
+        None => {
+            let available: Vec<&What> = WHATS.iter().filter(|what| !what.code || code).collect();
+            let labels: Vec<String> = (available.iter())
+                .map(|what| format!("{}: {}", what.name, what.about))
+                .collect();
+            let options: Vec<(&str, &str)> = (available.iter().zip(&labels))
+                .map(|(what, label)| (what.name, label.as_str()))
+                .collect();
+            available[asker.select("what", "What do you want to add?", &options, None)?]
+        }
+    };
+    if what.code && !code {
+        return fail(format!(
+            "{} needs a code plugin, and this plugin has no \"main\" in plugin.json.",
+            what.name
+        ));
+    }
+    asker.section(what.name, what.about);
+    let localized = project.folder.join("locales/en-US.json").is_file();
+    let mut ctx = Ctx {
+        asker,
+        project,
+        localized,
+        edits: Vec::new(),
+        texts: Vec::new(),
+        files: Vec::new(),
+        permissions: Vec::new(),
+        hint: None,
+    };
+    (what.run)(&mut ctx)?;
+    let flags: Vec<&str> = SPEC.flags.iter().map(|(name, _)| *name).collect();
+    ctx.asker.finish(&flags)?;
+    let outputs = ctx.outputs().or_else(fail)?;
+    let handler = (ctx.hint.as_ref()).map(|hint| handler::build(project, hint));
+    Ok(Done {
+        what: what.name,
+        outputs,
+        permissions: ctx.permissions,
+        handler,
+    })
+}
+
+/// Writes every file.
+fn write(project: &Project, done: &Done) -> Result<(), String> {
+    for output in &done.outputs {
+        let path = project.folder.join(&output.path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+        }
+        fs::write(&path, &output.text).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn print_json(project: &Project, done: &Done) {
+    let paths = |created: bool| -> Vec<String> {
+        (done.outputs.iter())
+            .filter(|output| output.created == created)
+            .map(|output| project.folder.join(&output.path).display().to_string())
+            .collect()
+    };
+    let permissions: Vec<String> = done.permissions.iter().map(permission_name).collect();
+    println!(
+        "{}",
+        json!({
+            "plugin": project.id(),
+            "added": done.what,
+            "changed": paths(false),
+            "created": paths(true),
+            "permissions": permissions,
+            "handler": done.handler.as_ref().map(Handler::json),
+        })
+    );
+}
+
+fn report(project: &Project, done: &Done) {
+    style::section("Changed", "");
+    for output in &done.outputs {
+        let path = shown(&project.folder.join(&output.path));
+        let mark = if output.created {
+            style::ok("+")
+        } else {
+            style::accent("~")
+        };
+        println!("  {mark} {}", style::code(&path));
+    }
+    if !done.permissions.is_empty() {
+        style::section(
+            "Permissions",
+            "Added to plugin.json. Winc asks the user to approve them.",
+        );
+        for permission in &done.permissions {
+            println!("  {} {}", style::ok("+"), permission_name(permission));
+        }
+    }
+    if let Some(handler) = &done.handler {
+        handler.print(&project.folder);
+    }
+    println!();
+}
+
+/// The address of the docs page `page`.
+fn docs_url(page: &str) -> String {
+    format!("{DOCS}/{page}/")
+}

@@ -322,20 +322,12 @@ impl Plugin {
 
     /// The package and program name of a Rust process: `winc-` and the last part of the id.
     pub fn crate_name(&self) -> String {
-        let last = self.id.rsplit('.').next().unwrap_or(&self.id);
-        format!("winc-{last}")
+        crate_name(&self.id)
     }
 
     /// An example snippet file.
     fn snippet_file(&self) -> String {
-        let snippets = json!({
-            "Hello": {
-                "prefix": ["hello"],
-                "body": [format!("Hello from {}: $0", self.name)],
-                "description": "An example snippet. Type hello and pick it from the completion list."
-            }
-        });
-        pretty(&snippets)
+        snippet_example(&self.name)
     }
 
     /// The entry file and the other files the process needs.
@@ -641,15 +633,33 @@ impl Code {
     }
 }
 
+/// The package and program name of a Rust process: `winc-` and the last part of `id`.
+pub fn crate_name(id: &str) -> String {
+    let last = id.rsplit('.').next().unwrap_or(id);
+    format!("winc-{last}")
+}
+
+/// An example snippet file for the plugin `name`.
+pub fn snippet_example(name: &str) -> String {
+    let snippets = json!({
+        "Hello": {
+            "prefix": ["hello"],
+            "body": [format!("Hello from {name}: $0")],
+            "description": "An example snippet. Type hello and pick it from the completion list."
+        }
+    });
+    pretty(&snippets)
+}
+
 /// The snippet file for `language`, relative to the plugin folder.
-fn snippet_path(language: &str) -> String {
+pub fn snippet_path(language: &str) -> String {
     let stem = if language == "*" { "all" } else { language };
     format!("snippets/{stem}.json")
 }
 
 /// `value` as indented JSON with a final line break. Arrays and objects below the top level
 /// stay on one line while that line fits in [`WIDTH`] columns, as in the official plugins.
-fn pretty(value: &Value) -> String {
+pub fn pretty(value: &Value) -> String {
     let mut text = String::new();
     layout(value, 0, &mut text);
     text.push('\n');

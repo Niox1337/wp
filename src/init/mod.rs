@@ -1,10 +1,12 @@
 //! `wp init`: asks about a new plugin one question at a time, then writes its folder.
 
-mod ask;
-mod choices;
+pub mod ask;
+pub mod choices;
 mod help;
 mod questions;
 mod repository;
+
+pub use questions::{language, shortcut, words};
 
 use std::fs;
 use std::path::{Path, PathBuf};
