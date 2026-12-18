@@ -41,18 +41,19 @@ jobs:
           pattern: wp-*
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
       - name: Stage packages
         run: node npm/stage.mjs "${GITHUB_REF_NAME#v}" artifacts
-      - name: Publish to npm
+      - run: npm install --global npm@11
+      - name: Stage on npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           for dir in npm/dist/winc-wp-*; do
-            npm publish "$dir" --provenance --access public
+            npm stage publish "./$dir" --provenance --access public
           done
-          npm publish npm/dist/winc-wp --provenance --access public
+          npm stage publish ./npm/dist/winc-wp --provenance --access public
       - name: Archive binaries
         run: |
           mkdir release

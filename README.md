@@ -188,7 +188,7 @@ cargo test
 ```
 
 `npm/` holds the npm packages. The release workflow builds wp for every platform on a `v*` tag, stages
-the packages with `npm/stage.mjs` and publishes them.
+the packages with `npm/stage.mjs` and uploads them as staged versions, which a maintainer approves on npm.
 
 `templates/docs.md` is the documentation part of the agent guide. Refresh it from a checkout of the
 plugin docs with `python3 scripts/docs.py <docs>/content/en/docs`.
