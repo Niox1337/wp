@@ -16,6 +16,7 @@ use crate::args::{self, Args, Spec};
 use crate::build::{self, shown};
 use crate::lang::{t, tf};
 use crate::project::{Kind, Project};
+use crate::screenshot::PID_FILE;
 use crate::{style, winc};
 
 pub const SPEC: Spec = Spec {
@@ -384,6 +385,8 @@ fn start(args: &Args) -> Result<ExitCode, String> {
             winc.display()
         )
     })?;
+    let pid_file = project.root.join(".wp").join(PID_FILE);
+    let _ = fs::write(&pid_file, child.id().to_string());
     let waiting = |error: std::io::Error| {
         tf!(
             "cannot wait for {}: {error}",
@@ -396,6 +399,7 @@ fn start(args: &Args) -> Result<ExitCode, String> {
     } else {
         child.wait().map_err(waiting)?.code().unwrap_or(1)
     };
+    let _ = fs::remove_file(&pid_file);
     if json {
         println!("{}", json!({ "exit": code }));
     }

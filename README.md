@@ -28,6 +28,7 @@ well, as do the archives on the GitHub releases page.
 | `wp lint [FOLDER]` | Runs the linters and format checks of the process language |
 | `wp test [FOLDER]` | Tests the process against a pretend Winc and what the manifest declares |
 | `wp dev [FOLDER]` | Opens a separate Winc with the plugin loaded for manual testing |
+| `wp screenshot [FOLDER]` | Saves a picture of the Winc that `wp dev` opened, on macOS |
 | `wp link`, `wp unlink` | Loads the plugin as a development plugin in your own Winc, or removes it |
 | `wp pack [FOLDER]` | Packs the plugin into an archive and checks it |
 | `wp release [FOLDER]` | Bumps the version, packages prebuilt programs, tags and creates the GitHub release |

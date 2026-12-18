@@ -25,6 +25,7 @@ mod plugin;
 mod project;
 mod publish;
 mod release;
+mod screenshot;
 mod steps;
 mod style;
 mod template;
@@ -118,6 +119,16 @@ fn commands() -> Vec<Command> {
             ),
             &dev::SPEC,
             dev::run,
+        ),
+        command(
+            "screenshot",
+            "[FOLDER]",
+            t!(
+                "Save a picture of the Winc that wp dev opened (macOS)",
+                "保存 wp dev 所打开的 Winc 的截图（macOS）"
+            ),
+            &screenshot::SPEC,
+            screenshot::run,
         ),
         command(
             "lint",
@@ -276,21 +287,21 @@ fn usage() -> String {
     let mut list = String::new();
     for command in commands() {
         let name = format!("{} {}", command.name, command.argument);
-        list.push_str(&format!("  {name:<17} {}\n", command.summary));
+        list.push_str(&format!("  {name:<19} {}\n", command.summary));
     }
     let options = t!(
-        "  --json            Print one JSON object instead of text\n  \
-         --yes             Answer yes to every confirmation\n  \
-         --winc PATH       The Winc program to use\n  \
-         -h, --help        Show this help\n  -V, --version     Show the version\n\n\
+        "  --json              Print one JSON object instead of text\n  \
+         --yes               Answer yes to every confirmation\n  \
+         --winc PATH         The Winc program to use\n  \
+         -h, --help          Show this help\n  -V, --version       Show the version\n\n\
          Without FOLDER a command uses the plugin in the current folder, or the only one in plugins/.\n\
          Run wp <command> --help for what a command does and its options.\n\n\
          wp collects nothing about you and makes no network calls of its own, except that release and\n\
          publish use GitHub. The tools of your language that wp runs may download dependencies.\n",
-        "  --json            输出一个 JSON 对象而不是文本\n  \
-         --yes             对所有确认都回答是\n  \
-         --winc PATH       要使用的 Winc 程序\n  \
-         -h, --help        显示此帮助\n  -V, --version     显示版本\n\n\
+        "  --json              输出一个 JSON 对象而不是文本\n  \
+         --yes               对所有确认都回答是\n  \
+         --winc PATH         要使用的 Winc 程序\n  \
+         -h, --help          显示此帮助\n  -V, --version       显示版本\n\n\
          不写 FOLDER 时，命令使用当前目录的插件，或 plugins/ 里唯一的插件。\n\
          运行 wp <command> --help 查看某个命令的作用和选项。\n\n\
          wp 不收集任何关于你的信息，自身也不访问网络，只有 release 和 publish 会使用 GitHub。\n\
