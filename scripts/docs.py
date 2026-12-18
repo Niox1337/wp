@@ -1,4 +1,6 @@
 """Writes templates/docs.md from the English plugin docs: a map of every page and the reference pages.
+Also writes templates/explain.tsv, the permissions and protocol error codes that docs.md lacks, as
+tab separated kind, term, page below the docs address and text.
 
 Usage: python3 scripts/docs.py PATH/TO/winc-plugin-docs/content/en/docs
 """
@@ -9,7 +11,9 @@ import sys
 
 SITE = "https://niox1337.github.io/winc-plugin-docs"
 ROOT = pathlib.Path(sys.argv[1])
-OUT = pathlib.Path(__file__).resolve().parent.parent / "templates" / "docs.md"
+TEMPLATES = pathlib.Path(__file__).resolve().parent.parent / "templates"
+OUT = TEMPLATES / "docs.md"
+EXPLAIN = TEMPLATES / "explain.tsv"
 
 
 def split(path):
@@ -59,3 +63,54 @@ for name in ("manifest-fields.md", "identifiers.md"):
 
 OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
 print(f"wrote {OUT} ({OUT.stat().st_size} bytes)")
+
+
+def table(page, heading):
+    """The rows of the table after `heading` in a page, without the header, as lists of cells."""
+    after = (ROOT / page).read_text(encoding="utf-8").split(heading, 1)[1]
+    lines = iter(after.splitlines())
+    rows = []
+    for line in lines:
+        if line.startswith("|"):
+            rows.append(line)
+            break
+    for line in lines:
+        if not line.startswith("|"):
+            break
+        rows.append(line)
+    return [[cell.strip() for cell in row.strip("|").split("|")] for row in rows[2:]]
+
+
+def plain(text):
+    """Text without Markdown links, backticks and escapes."""
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    return text.replace("`", "").replace("\\<", "<").replace("\\", "")
+
+
+def sentence(text):
+    return plain(text).rstrip(".")
+
+
+explain = []
+for form, meaning, shown in table("code-plugins/permissions.md", "## Kinds of permissions"):
+    kind = re.search(r'"(process|file|edit)"', form).group(1)
+    suffix = next((f"-{word}" for word in ("all", "args", "command") if f'"{word}"' in form), "")
+    explain.append(
+        (
+            "permission",
+            kind + suffix,
+            "code-plugins/permissions/#kinds-of-permissions",
+            f"{sentence(meaning)}. Shown at approval: {sentence(shown)}",
+        )
+    )
+for code, meaning, notes in table("code-plugins/protocol.md", "### Error codes returned by Winc"):
+    explain.append(
+        (
+            "protocol error code",
+            code,
+            "code-plugins/protocol/#error-codes-returned-by-winc",
+            f"{sentence(meaning)}. {sentence(notes)}",
+        )
+    )
+EXPLAIN.write_text("".join("\t".join(row) + "\n" for row in explain), encoding="utf-8")
+print(f"wrote {EXPLAIN} ({EXPLAIN.stat().st_size} bytes)")

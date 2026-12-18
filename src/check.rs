@@ -1,6 +1,8 @@
 //! `wp check`: reports problems in a plugin folder before it is loaded, tested or published.
 
 mod audit;
+pub mod codes;
+pub mod notices;
 pub mod rules;
 mod scan;
 
@@ -33,9 +35,12 @@ fn help() -> String {
         &[(
             "What it does",
             "Runs winc plugin check when Winc is found, then checks the registry rules, the versions in\n\
-                 plugin.json, the process manifest and CHANGELOG.md, locale keys, paths, and the dependencies of\n\
-                 a process that runs from source. Explains what each permission allows, and looks for network\n\
-                 use, telemetry, code loaded at run time, shell subprocesses, minified source and secrets.\n\
+                 plugin.json, the process manifest and CHANGELOG.md, locale keys, paths, the dependencies of a\n\
+                 process that runs from source, the license text, vendored code, and what the README says about\n\
+                 programs and platforms. Explains what each permission allows, and looks for network use,\n\
+                 telemetry, code loaded at run time, shell subprocesses, minified source and secrets.\n\
+                 \n\
+                 wp explain CODE tells what a finding means.\n\
                  \n\
                  The exit code is 1 when there are errors. Warnings do not change it.",
         )],
@@ -43,7 +48,7 @@ fn help() -> String {
 }
 
 /// The address the docs pages named by findings are relative to.
-const DOCS: &str = "https://niox1337.github.io/winc-plugin-docs/docs/";
+pub const DOCS: &str = "https://niox1337.github.io/winc-plugin-docs/docs/";
 
 /// Folders that hold code the author did not write or build output. They are not walked.
 const VENDORED: &[&str] = &[
@@ -257,6 +262,7 @@ pub fn inspect(project: &Project, winc: Option<&Path>) -> (Report, Vec<Permissio
     rules::files(&ctx, &mut report);
     rules::patterns(&ctx, &mut report);
     rules::code(&ctx, &mut report);
+    notices::run(&ctx, &mut report);
     scan::run(&ctx, &mut report);
     let permissions = audit::permissions(project);
     (report, permissions)

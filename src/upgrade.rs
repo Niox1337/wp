@@ -8,6 +8,7 @@ use semver::{Version, VersionReq};
 use serde_json::{Value, json};
 
 use crate::args::{self, Spec};
+use crate::check::notices::recognised;
 use crate::guide;
 use crate::plugin::{CODE_WINC, SCHEMA_URL};
 use crate::project::{Kind, Project};
@@ -50,16 +51,10 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-/// The license of `LICENSE` as an SPDX id, when it is the MIT or the Apache 2.0 text.
+/// The SPDX id of the license whose text `LICENSE` holds, when it is a common one.
 fn license(project: &Project) -> Option<&'static str> {
     let text = fs::read_to_string(project.folder.join("LICENSE")).ok()?;
-    if text.contains("MIT License") {
-        Some("MIT")
-    } else if text.contains("Apache License") && text.contains("Version 2.0") {
-        Some("Apache-2.0")
-    } else {
-        None
-    }
+    recognised(&text).first().copied()
 }
 
 /// Whether `range` admits a Winc older than the first one with the code plugin protocol.
@@ -98,7 +93,7 @@ fn upgrade(folder: Option<&Path>, steps: &mut Steps) -> Result<Value, String> {
             Some(spdx) => edits.push(("license", json!(spdx), format!("add \"license\": \"{spdx}\""))),
             None => steps.say(&format!(
                 "  {}",
-                style::dim("license is missing and LICENSE is not the MIT or Apache-2.0 text, add it yourself")
+                style::dim("license is missing and wp does not recognise the text of LICENSE, add it yourself")
             )),
         }
     }

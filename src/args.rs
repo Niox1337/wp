@@ -107,7 +107,10 @@ fn read(spec: &Spec, args: &[String]) -> Result<Args, String> {
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let Some(flag) = arg.strip_prefix("--").filter(|flag| !flag.is_empty()) else {
-            if arg.len() > 1 && arg.starts_with('-') {
+            if arg.len() > 1
+                && arg.starts_with('-')
+                && !arg[1..].starts_with(|c: char| c.is_ascii_digit())
+            {
                 return Err(format!("unknown flag \"{arg}\""));
             }
             parsed.positionals.push(arg.clone());
