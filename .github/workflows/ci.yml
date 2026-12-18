@@ -22,7 +22,7 @@ jobs:
           cargo build
           wp="$PWD/target/debug/wp"
           mkdir "$RUNNER_TEMP/smoke" && cd "$RUNNER_TEMP/smoke"
-          "$wp" init --yes --name Smoke --id acme.smoke --kind code --language python \
+          "$wp" init --yes --name Smoke --id acme.smoke --holder Smoke --kind code --language python \
             --capabilities action,documents,completion
           printf '[plugins.smoke.budget]\nstartup_ms = 20000\nanswer_ms = 5000\nidle_cpu_ms = 1000\n' > wp.toml
           "$wp" check
