@@ -5,10 +5,11 @@ use std::process::ExitCode;
 
 use serde_json::json;
 
+use crate::lang::{self, t, tf};
 use crate::style;
 
 /// The flags every command accepts. The second field tells whether the flag takes a value.
-const GLOBAL: &[(&str, bool)] = &[("json", false), ("yes", false), ("winc", true)];
+pub const GLOBAL: &[(&str, bool)] = &[("json", false), ("yes", false), ("winc", true)];
 
 /// What a command accepts.
 pub struct Spec {
@@ -25,15 +26,21 @@ pub struct Spec {
 /// The text of `--help` of one command: what it does, its usage line, `sections` as headings
 /// with their text, and the options every command takes.
 pub fn help(command: &str, summary: &str, usage: &str, sections: &[(&str, &str)]) -> String {
-    const OPTIONS: &str = "--json       Print one JSON object on standard output\n\
-                           --yes        Answer every question with its default\n\
-                           --winc PATH  The Winc program to use\n\
-                           -h, --help   Show this help";
+    let options = t!(
+        "--json       Print one JSON object on standard output\n\
+         --yes        Answer every question with its default\n\
+         --winc PATH  The Winc program to use\n\
+         -h, --help   Show this help",
+        "--json       在标准输出上输出一个 JSON 对象\n\
+         --yes        所有问题都用默认答案\n\
+         --winc PATH  要使用的 Winc 程序\n\
+         -h, --help   显示此帮助"
+    );
     let mut text = format!("{} {summary}\n", style::accent(command));
-    let sections = [("Usage", usage)]
+    let sections = [(t!("Usage", "用法"), usage)]
         .into_iter()
         .chain(sections.iter().copied());
-    for (title, body) in sections.chain([("Options", OPTIONS)]) {
+    for (title, body) in sections.chain([(t!("Options", "选项"), options)]) {
         text.push_str(&format!("\n{}\n", style::bold(title)));
         for line in body.lines() {
             text.push_str(format!("  {line}").trim_end());
@@ -75,7 +82,7 @@ impl Args {
         if self.flag("json") {
             println!("{}", json!({ "error": message }));
         } else {
-            eprintln!("{} {message}", style::error("error:"));
+            eprintln!("{} {message}", style::error(t!("error:", "错误：")));
         }
         ExitCode::FAILURE
     }
@@ -83,7 +90,12 @@ impl Args {
 
 /// Parses the arguments after the command name. `--help` prints the help and ends in the exit
 /// code 0. A mistake is printed with the usage line and ends in the exit code 2.
+///
+/// With `--json` the run speaks English, so that the output does not depend on the language.
 pub fn parse(spec: &Spec, args: &[String]) -> Result<Args, ExitCode> {
+    if args.iter().any(|arg| arg == "--json") {
+        lang::english();
+    }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print!("{}", (spec.help)());
         return Err(ExitCode::SUCCESS);
@@ -91,8 +103,8 @@ pub fn parse(spec: &Spec, args: &[String]) -> Result<Args, ExitCode> {
     read(spec, args).map_err(|message| {
         eprintln!(
             "{} {message}\n\n{} {}",
-            style::error("error:"),
-            style::bold("usage:"),
+            style::error(t!("error:", "错误：")),
+            style::bold(t!("usage:", "用法：")),
             spec.usage
         );
         ExitCode::from(2)
@@ -116,7 +128,7 @@ fn read(spec: &Spec, args: &[String]) -> Result<Args, String> {
                 && arg.starts_with('-')
                 && !arg[1..].starts_with(|c: char| c.is_ascii_digit())
             {
-                return Err(format!("unknown flag \"{arg}\""));
+                return Err(tf!("unknown flag \"{arg}\"", "未知选项 \"{arg}\""));
             }
             parsed.positionals.push(arg.to_owned());
             continue;
@@ -130,22 +142,25 @@ fn read(spec: &Spec, args: &[String]) -> Result<Args, String> {
             .chain(spec.flags)
             .find(|(known, _)| *known == name)
         else {
-            return Err(format!("unknown flag \"--{name}\""));
+            return Err(tf!("unknown flag \"--{name}\"", "未知选项 \"--{name}\""));
         };
         let value = match (takes_value, inline) {
             (true, Some(value)) => Some(value),
             (true, None) => Some(
                 rest.next()
-                    .ok_or_else(|| format!("--{name} needs a value"))?
+                    .ok_or_else(|| tf!("--{name} needs a value", "--{name} 需要一个值"))?
                     .clone(),
             ),
             (false, None) => None,
-            (false, Some(_)) => return Err(format!("--{name} takes no value")),
+            (false, Some(_)) => return Err(tf!("--{name} takes no value", "--{name} 不带值")),
         };
         parsed.flags.push((name.to_owned(), value));
     }
     match parsed.positionals.get(spec.positionals) {
-        Some(extra) => Err(format!("unexpected argument \"{extra}\"")),
+        Some(extra) => Err(tf!(
+            "unexpected argument \"{extra}\"",
+            "多余的参数 \"{extra}\""
+        )),
         None => Ok(parsed),
     }
 }

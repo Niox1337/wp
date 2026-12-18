@@ -14,14 +14,14 @@ use crate::project::{Project, strip_jsonc};
 use crate::steps::Steps;
 use crate::{edit, style, winc};
 
-const LINK: Spec = Spec {
+pub const LINK: Spec = Spec {
     usage: "wp link [FOLDER]",
     positionals: 1,
     flags: &[],
     help: link_help,
 };
 
-const UNLINK: Spec = Spec {
+pub const UNLINK: Spec = Spec {
     usage: "wp unlink [FOLDER]",
     positionals: 1,
     flags: &[],

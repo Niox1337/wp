@@ -17,7 +17,7 @@ use crate::project::{Project, strip_jsonc};
 use crate::release::archive;
 use crate::{style, winc};
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp pack [FOLDER] [-o FILE]",
     positionals: 1,
     flags: &[("output", true)],

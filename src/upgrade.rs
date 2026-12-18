@@ -15,7 +15,7 @@ use crate::project::{Kind, Project};
 use crate::steps::Steps;
 use crate::{edit, style, version};
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp upgrade [FOLDER]",
     positionals: 1,
     flags: &[],

@@ -19,7 +19,7 @@ use crate::project::Project;
 use crate::steps::Steps;
 use crate::{edit, style, test, version};
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp release [FOLDER] [--version X.Y.Z | --bump patch|minor|major] [--artifacts DIR] \
             [--platforms KEYS] [--dry-run]",
     positionals: 1,

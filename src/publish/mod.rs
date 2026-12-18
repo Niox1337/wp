@@ -20,7 +20,7 @@ use crate::project::Project;
 use crate::steps::Steps;
 use crate::style;
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp publish [FOLDER] [--dry-run]\n\
             wp publish [FOLDER] --status\n\
             wp publish [FOLDER] [--dry-run] --deprecate [--replacement ID] --review URL\n\

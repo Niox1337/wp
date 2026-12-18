@@ -21,7 +21,7 @@ use crate::{ci, style, winc};
 
 pub use audit::{Permission, programs};
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp check [FOLDER] [--ci]",
     positionals: 1,
     flags: &[("ci", false)],

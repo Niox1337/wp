@@ -18,7 +18,7 @@ const REFERENCE: &str = include_str!("../templates/docs.md");
 /// The permissions and protocol error codes as kind, term, page and text, tab separated.
 const EXPLAINED: &str = include_str!("../templates/explain.tsv");
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp explain TERM",
     positionals: 1,
     flags: &[],

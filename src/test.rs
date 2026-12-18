@@ -27,7 +27,7 @@ use crate::ci;
 use crate::project::{Kind, Project};
 use crate::style;
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp test [FOLDER] [--snapshots] [--ci]",
     positionals: 1,
     flags: &[("snapshots", false), ("ci", false)],
@@ -572,7 +572,11 @@ fn print_text(report: &Report) {
         style::section("Measurements", "");
         for (name, value, unit) in rows {
             if let Some(value) = value {
-                println!("  {name:<15}{} {unit}", style::accent(&number(value)));
+                println!(
+                    "  {}{} {unit}",
+                    style::pad(name, 15),
+                    style::accent(&number(value))
+                );
             }
         }
     }

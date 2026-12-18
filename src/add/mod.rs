@@ -26,7 +26,7 @@ use crate::style;
 use handler::{Handler, Hint};
 
 #[rustfmt::skip]
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp add [WHAT] [FOLDER] [--flag VALUE ...]  (wp add --help lists WHAT and the flags)",
     positionals: 2,
     flags: &[

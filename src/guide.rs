@@ -13,7 +13,7 @@ use crate::init::{AGENTS, Agent, Asker};
 use crate::project::repository_root;
 use crate::style;
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp guide [--agent claude|agents|both]",
     positionals: 0,
     flags: &[("agent", true)],

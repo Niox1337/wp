@@ -12,7 +12,7 @@ use crate::check;
 use crate::project::{Kind, Project};
 use crate::style;
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp lint [FOLDER] [--fix]",
     positionals: 1,
     flags: &[("fix", false)],

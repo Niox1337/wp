@@ -23,7 +23,7 @@ const MOST_LINES: usize = 3;
 /// The most characters of a matching line.
 const LINE_WIDTH: usize = 120;
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp docs QUERY | wp docs --page PAGE",
     positionals: usize::MAX,
     flags: &[("page", true)],

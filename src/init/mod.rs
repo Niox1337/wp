@@ -27,7 +27,7 @@ use crate::style;
 pub use ask::Asker;
 pub use choices::AGENTS;
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp init [--flag VALUE ...]  (wp init --help lists the flags)",
     positionals: 0,
     flags: &[

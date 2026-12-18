@@ -13,7 +13,7 @@ use crate::args::{self, Spec};
 use crate::project::{Kind, Project};
 use crate::style;
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp build [FOLDER] [--all-targets]",
     positionals: 1,
     flags: &[("all-targets", false)],

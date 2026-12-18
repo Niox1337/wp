@@ -18,7 +18,7 @@ use crate::{edit, style};
 /// The language every other one is compared with.
 const BASE: &str = "en-US";
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp locale [FOLDER] [--add TAG | --sync [--prune] | --export FILE.csv | --import FILE.csv]",
     positionals: 1,
     flags: &[

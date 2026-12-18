@@ -17,7 +17,7 @@ use crate::build::{self, shown};
 use crate::project::{Kind, Project};
 use crate::{style, winc};
 
-const SPEC: Spec = Spec {
+pub const SPEC: Spec = Spec {
     usage: "wp dev [FOLDER] [--fresh] [--approve] [--watch] [--as-user [--from OLDER.zip]] \
             [--locale TAG] [--theme NAME]",
     positionals: 1,

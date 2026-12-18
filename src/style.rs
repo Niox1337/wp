@@ -61,6 +61,20 @@ pub fn error(text: &str) -> String {
     paint("31", text)
 }
 
+/// `text` followed by the spaces that fill `width` columns, where a Chinese character takes two.
+pub fn pad(text: &str, width: usize) -> String {
+    let columns: usize = (text.chars())
+        .map(|ch| {
+            if ch >= '\u{1100}' && !('\u{2000}'..='\u{2bff}').contains(&ch) {
+                2
+            } else {
+                1
+            }
+        })
+        .sum();
+    format!("{text}{}", " ".repeat(width.saturating_sub(columns)))
+}
+
 /// Prints a section heading with a short explanation below it.
 pub fn section(title: &str, explanation: &str) {
     println!();
@@ -75,6 +89,9 @@ pub fn section(title: &str, explanation: &str) {
 /// The prompt theme: an accent colored prefix, highlighted choices and dimmed help.
 pub fn theme() -> RenderConfig<'static> {
     let accent = Color::rgb(95, 175, 255);
+    if std::env::var_os("NO_COLOR").is_some() {
+        return RenderConfig::empty();
+    }
     let mut config = RenderConfig::default_colored()
         .with_prompt_prefix(Styled::new("?").with_fg(accent))
         .with_answered_prompt_prefix(Styled::new("✓").with_fg(Color::LightGreen))
