@@ -455,8 +455,7 @@ fn report(plan: &Plan, kept: &[PathBuf]) {
 
 /// The name of the plugin folder.
 fn directory(folder: &Path) -> String {
-    folder
-        .canonicalize()
+    dunce::canonicalize(folder)
         .unwrap_or_else(|_| folder.to_path_buf())
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())

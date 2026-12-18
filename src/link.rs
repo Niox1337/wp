@@ -116,7 +116,7 @@ fn change(args: &Args, steps: &mut Steps, link: bool) -> Result<Value, String> {
         .into_iter()
         .flatten();
     let folder = project.folder.to_string_lossy().into_owned();
-    let same = |entry: &&str| match fs::canonicalize(entry) {
+    let same = |entry: &&str| match dunce::canonicalize(entry) {
         Ok(entry) => entry == project.folder,
         Err(_) => *entry == folder,
     };
@@ -210,7 +210,7 @@ fn change(args: &Args, steps: &mut Steps, link: bool) -> Result<Value, String> {
 /// Writes `text` to `file`, or to the file a link there leads to, through a temporary file next
 /// to it. The file keeps its permissions.
 fn write(file: &Path, text: &str) -> Result<(), String> {
-    let file = &fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let file = &dunce::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
     let error = |error: std::io::Error| format!("{}: {error}", file.display());
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(error)?;

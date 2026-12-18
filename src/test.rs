@@ -414,9 +414,8 @@ impl Workspace {
             )
         };
         fs::create_dir_all(&root).map_err(|error| format!("{}: {error}", root.display()))?;
-        let root = root
-            .canonicalize()
-            .map_err(|error| format!("{}: {error}", root.display()))?;
+        let root =
+            dunce::canonicalize(&root).map_err(|error| format!("{}: {error}", root.display()))?;
         Ok(Self { root, owned })
     }
 

@@ -723,9 +723,7 @@ impl Smoke<'_> {
         let path = params["path"]
             .as_str()
             .ok_or((-32602, "path is missing".to_owned()))?;
-        let path = Path::new(path)
-            .canonicalize()
-            .map_err(|error| (-32007, error.to_string()))?;
+        let path = dunce::canonicalize(path).map_err(|error| (-32007, error.to_string()))?;
         if !path.starts_with(&self.workspace.root) {
             return Err((
                 -32010,

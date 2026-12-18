@@ -8,6 +8,7 @@ repository = "https://github.com/Niox1337/wp"
 publish = false
 
 [dependencies]
+dunce = "1.0.5"
 fancy-regex = { version = "0.19.2", default-features = false, features = ["std", "perf", "variable-lookbehinds"] }
 inquire = "0.9"
 regex = "1"

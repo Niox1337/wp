@@ -47,8 +47,7 @@ impl Project {
                 manifest_path.display()
             ));
         }
-        let folder = folder
-            .canonicalize()
+        let folder = dunce::canonicalize(&folder)
             .map_err(|error| format!("{}: {error}", folder.display()))?;
         Ok(Self {
             root: repository_root(&folder),

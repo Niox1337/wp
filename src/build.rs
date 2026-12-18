@@ -199,8 +199,8 @@ pub fn build(project: &Project, quiet: bool) -> Result<Built, String> {
         fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
     }
     if let Some(source) = compile(project, &target, quiet)? {
-        let same = (source.canonicalize().ok())
-            .zip(target.canonicalize().ok())
+        let same = (dunce::canonicalize(&source).ok())
+            .zip(dunce::canonicalize(&target).ok())
             .is_some_and(|(source, target)| source == target);
         if !same {
             if !source.is_file() {

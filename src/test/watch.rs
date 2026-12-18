@@ -45,7 +45,7 @@ impl Watch {
         let temporary = std::env::temp_dir();
         let mut allowed = vec![
             workspace.root.clone(),
-            temporary.canonicalize().unwrap_or(temporary),
+            dunce::canonicalize(&temporary).unwrap_or(temporary),
         ];
         let program = command.first().map(Path::new).and_then(Path::file_stem);
         if program.is_some_and(|program| program == "deno") {

@@ -118,9 +118,7 @@ impl Repo {
                     folder.display()
                 )
             })?;
-        let top = Path::new(&top)
-            .canonicalize()
-            .map_err(|error| format!("{top}: {error}"))?;
+        let top = dunce::canonicalize(&top).map_err(|error| format!("{top}: {error}"))?;
         let path = folder
             .strip_prefix(&top)
             .map_err(|_| {
