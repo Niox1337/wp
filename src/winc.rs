@@ -115,3 +115,25 @@ pub fn pack(winc: &Path, folder: &Path, output: &Path) -> Result<(), String> {
     text.push_str(&String::from_utf8_lossy(&result.stderr));
     Err(format!("winc plugin pack failed:\n{}", text.trim_end()))
 }
+
+/// The `config.json` of the user's own Winc: the `data` folder beside a portable `winc.exe`,
+/// otherwise `winc/config.json` in the folder `HOME`, `APPDATA` or `XDG_CONFIG_HOME` name on
+/// the platform.
+pub fn config_file(winc: Option<&Path>) -> Option<PathBuf> {
+    let portable = winc.and_then(Path::parent).map(|dir| dir.join("data"));
+    if let Some(dir) = portable.filter(|dir| cfg!(windows) && dir.is_dir()) {
+        return Some(dir.join("config.json"));
+    }
+    let home = || env::var_os("HOME").map(PathBuf::from);
+    let dir = if cfg!(target_os = "macos") {
+        home()?.join("Library/Application Support")
+    } else if cfg!(windows) {
+        env::var_os("APPDATA").map(PathBuf::from).or_else(home)?
+    } else {
+        env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .or_else(|| home().map(|home| home.join(".config")))?
+    };
+    Some(dir.join("winc/config.json"))
+}

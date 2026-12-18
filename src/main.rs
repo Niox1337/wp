@@ -10,6 +10,7 @@ mod explain;
 mod git;
 mod guide;
 mod init;
+mod link;
 mod locale;
 mod pack;
 mod plugin;
@@ -38,6 +39,8 @@ fn usage() -> String {
          locale [FOLDER]  List, add, fill, export and import the languages of a plugin\n  \
          explain TERM     Say what a field, permission, check code or error code means\n  \
          pack [FOLDER]    Pack the plugin into an archive and check it\n  \
+         link [FOLDER]    Load the plugin as a development plugin in your own Winc\n  \
+         unlink [FOLDER]  Remove the plugin from the development plugins of your own Winc\n  \
          release [FOLDER] Raise the version, build archives, commit, tag, push and release\n  \
          publish [FOLDER] Register the plugin in Winc Registry, change its registration or show its status\n  \
          guide            Write or refresh the guide for coding agents at the repository root\n  \
@@ -74,6 +77,8 @@ fn main() -> ExitCode {
         Some("locale") => locale::run(&args[1..]),
         Some("explain") => explain::run(&args[1..]),
         Some("pack") => pack::run(&args[1..]),
+        Some("link") => link::run(&args[1..], true),
+        Some("unlink") => link::run(&args[1..], false),
         Some("release") => release::run(&args[1..]),
         Some("publish") => publish::run(&args[1..]),
         Some("guide") => guide::run(&args[1..]),

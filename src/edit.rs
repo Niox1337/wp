@@ -309,7 +309,6 @@ pub fn remove(text: &str, path: &[&str]) -> Result<String, String> {
 
 /// The text of a JSON file with `value` added at the end of the array at `path`, which is
 /// created when it is missing.
-#[allow(dead_code)]
 pub fn push(text: &str, path: &[&str], value: &Value) -> Result<String, String> {
     let mut chars: Vec<char> = text.chars().collect();
     let open = locate(&mut chars, path, &Value::Array(Vec::new()))?;
@@ -319,6 +318,55 @@ pub fn push(text: &str, path: &[&str], value: &Value) -> Result<String, String> 
     append(&mut chars, open, None, value)
         .ok_or_else(|| format!("\"{}\" cannot be read", path.join(".")))?;
     Ok(chars.into_iter().collect())
+}
+
+/// The text of a JSON file without the first item equal to `value` in the array at `path`.
+/// `None` when there is no such item. An item that has its own line takes the line with it.
+pub fn remove_item(text: &str, path: &[&str], value: &Value) -> Result<Option<String>, String> {
+    let mut chars: Vec<char> = text.chars().collect();
+    let open = locate(&mut chars, path, &Value::Array(Vec::new()))?;
+    if chars.get(open) != Some(&'[') {
+        return Err(format!("\"{}\" is not an array", path.join(".")));
+    }
+    let (found, close) =
+        items(&chars, open).ok_or_else(|| format!("\"{}\" cannot be read", path.join(".")))?;
+    let Some(at) = found.iter().position(|item| {
+        let item: String = chars[item.start..item.end].iter().collect();
+        serde_json::from_str::<Value>(&item).is_ok_and(|item| item == *value)
+    }) else {
+        return Ok(None);
+    };
+    let item = &found[at];
+    let after = skip_space(&chars, item.end);
+    let comma_end = (chars.get(after) == Some(&',')).then_some(after + 1);
+    let blank = |from: usize, to: usize| chars[from..to].iter().all(|c| c.is_whitespace());
+    let own_line = (chars[..item.start].iter().rposition(|c| *c == '\n'))
+        .map(|line| line + 1)
+        .filter(|from| blank(*from, item.start));
+    let mut cuts = Vec::new();
+    if found.len() == 1
+        && blank(open + 1, item.start)
+        && blank(comma_end.unwrap_or(item.end), close)
+    {
+        cuts.push((open + 1, close));
+    } else if let (Some(from), Some(to)) = (own_line, line_end(&chars, item.end)) {
+        cuts.push((from, to + 1));
+        if at > 0 && at + 1 == found.len() && comma_end.is_none() {
+            let comma = skip_space(&chars, found[at - 1].end);
+            cuts.push((comma, comma + 1));
+        }
+    } else if at + 1 < found.len() {
+        cuts.push((item.start, found[at + 1].start));
+    } else if at > 0 {
+        cuts.push((found[at - 1].end, item.end));
+    } else {
+        cuts.push((item.start, comma_end.unwrap_or(item.end)));
+    }
+    cuts.sort_unstable();
+    for (from, to) in cuts.into_iter().rev() {
+        chars.drain(from..to);
+    }
+    Ok(Some(chars.into_iter().collect()))
 }
 
 /// The text of a JSON file with the top-level string `version` set to `version`. `None` when
@@ -455,5 +503,22 @@ mod tests {
             serde_json::from_str::<Value>(&inline).is_ok_and(|value| value == json!({ "a": 1 }))
         );
         assert!(remove(text, &["d"]).is_err());
+    }
+
+    #[test]
+    fn removing_an_item_keeps_the_rest_of_the_file() {
+        let remove = |text: &str, name: &str| remove_item(text, &["plugins", "dev"], &json!(name));
+        let text = "{\n  \"plugins\": {\n    \"dev\": [\n      \"/a\", // first\n      // second\n      \"/b\",\n      \"/c\"\n    ]\n  }\n}\n";
+        let edited = remove(text, "/c").expect("valid").expect("has /c");
+        assert_eq!(edited, text.replace(",\n      \"/c\"", ""));
+        let edited = remove(text, "/a").expect("valid").expect("has /a");
+        assert_eq!(edited, text.replace("      \"/a\", // first\n", ""));
+        assert!(remove(text, "/d").expect("valid").is_none());
+        let inline = "{ \"plugins\": { \"dev\": [\"/a\", \"/b\"] } }";
+        let edited = remove(inline, "/b").expect("valid").expect("has /b");
+        assert_eq!(edited, "{ \"plugins\": { \"dev\": [\"/a\"] } }");
+        let edited = remove(&edited, "/a").expect("valid").expect("has /a");
+        assert_eq!(edited, "{ \"plugins\": { \"dev\": [] } }");
+        assert!(remove("{}", "/a").expect("valid").is_none());
     }
 }
