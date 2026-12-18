@@ -1,10 +1,16 @@
 //! `wp test`: plays Winc for the process of a code plugin and reports how it behaves.
 
+mod declared;
+mod diff;
+mod formatted;
 mod measure;
 mod nodes;
+mod patterns;
 mod scenario;
 mod session;
 mod smoke;
+mod snippet;
+mod watch;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -16,13 +22,14 @@ use serde_json::{Value, json};
 
 use crate::args::{self, Spec};
 use crate::build;
+use crate::ci;
 use crate::project::{Kind, Project};
 use crate::style;
 
 const SPEC: Spec = Spec {
-    usage: "wp test [FOLDER]",
+    usage: "wp test [FOLDER] [--snapshots] [--ci]",
     positionals: 1,
-    flags: &[],
+    flags: &[("snapshots", false), ("ci", false)],
     help,
 };
 
@@ -37,7 +44,7 @@ const DEFAULT_BUDGET: Budget = Budget {
 fn help() -> String {
     args::help(
         "wp test",
-        "play Winc for the process of a code plugin and report how it behaves",
+        "play Winc for the process of a code plugin and test what the manifest declares",
         SPEC.usage,
         &[
             (
@@ -64,6 +71,53 @@ fn help() -> String {
                  must match in length. The process gets 5 seconds to send it.",
             ),
             (
+                "Robustness",
+                "The smoke run also sends a document of about 2.5 MB when the plugin follows documents, a\n\
+                 notification no Winc version defines, a request with members no version defines and a\n\
+                 $/cancelRequest for a request that is finished. The process must keep working and must not\n\
+                 answer a notification. A message or render tree of the process over a limit of\n\
+                 capabilities.limits fails the check and names the limit.",
+            ),
+            (
+                "Runtime red lines",
+                "While the process runs, wp samples its open network connections and the files it holds open\n\
+                 for writing, including those of its child processes, and fails naming each connection to\n\
+                 another machine and each file outside the test project and the temporary folder. A plugin\n\
+                 with the file permission of scope all is not failed for files. Sampling uses lsof on macOS\n\
+                 and /proc on Linux, and is skipped on Windows.",
+            ),
+            (
+                "Snapshots",
+                "--snapshots writes the node tree of each page, as it was right after the page opened, to\n\
+                 tests/<plugin folder>/snapshots/<page>.json. Every later run compares the page with its\n\
+                 snapshot when the file exists and fails with the differences. Run it again with --snapshots\n\
+                 to accept new trees.",
+            ),
+            (
+                "Declared contributions",
+                "These run for every plugin, code or declarative. Every snippet body parses and expands, every\n\
+                 command has its program on the PATH, and every language server whose program is installed\n\
+                 answers initialize and exits after shutdown. A check is skipped, not failed, when the program\n\
+                 is not installed and the manifest requires it. Commands are never run. More files in\n\
+                 tests/<plugin folder>/ add checks:\n\
+                 \n\
+                 \x20 formatters/<language>/<name>.in.<ext> and <name>.out.<ext>\n\
+                 \x20   The fixer and then the formatter of the language run on the .in file as Winc runs them.\n\
+                 \x20   Their output must equal the .out file.\n\
+                 \x20 patterns/<pattern id>.txt and <pattern id>.json\n\
+                 \x20   The named pattern of problemPatterns runs over the .txt output. The .json file is the\n\
+                 \x20   array of problems that must be found, each\n\
+                 \x20   { \"file\": \"a.c\", \"line\": 3, \"column\": 1, \"severity\": \"error\", \"message\": \"...\" }\n\
+                 \x20   with the column 1 when the pattern has none and the severity error, warning,\n\
+                 \x20   information or hint.",
+            ),
+            (
+                "Continuous integration",
+                "--ci turns colors off and, after the normal text, prints one GitHub annotation line for each\n\
+                 failure, warning and skipped check. Files are relative to the repository root. The exit code\n\
+                 does not change, and nothing extra is printed with --json.",
+            ),
+            (
                 "Budget",
                 "Startup 1000 ms, slowest answer 250 ms, memory 200 MB and idle CPU 50 ms in one second.\n\
                  Change them in the wp.toml at the repository root:\n\
@@ -82,6 +136,8 @@ fn help() -> String {
 pub struct Check {
     pub name: String,
     pub failure: Option<String>,
+    /// The file the check is about.
+    pub file: Option<PathBuf>,
 }
 
 /// What was measured during the smoke run. A value is `None` when it was not measured.
@@ -98,6 +154,8 @@ pub struct Measurements {
 pub struct Report {
     pub checks: Vec<Check>,
     pub scenarios: Vec<Check>,
+    /// Checks that could not run, with the reason.
+    pub skipped: Vec<(String, String)>,
     pub measurements: Measurements,
     pub warnings: Vec<String>,
     /// The texts of the `winc/notify` notifications of the process.
@@ -111,7 +169,22 @@ impl Report {
         self.checks.push(Check {
             name: name.into(),
             failure,
+            file: None,
         });
+    }
+
+    /// Adds a check about `file`.
+    pub fn add_at(&mut self, name: impl Into<String>, failure: Option<String>, file: PathBuf) {
+        self.checks.push(Check {
+            name: name.into(),
+            failure,
+            file: Some(file),
+        });
+    }
+
+    /// Notes a check that could not run.
+    pub fn skip(&mut self, name: impl Into<String>, reason: impl Into<String>) {
+        self.skipped.push((name.into(), reason.into()));
     }
 
     pub fn warn(&mut self, message: String) {
@@ -335,16 +408,16 @@ pub fn capabilities() -> &'static Value {
     })
 }
 
-/// Plays Winc for the process of `project`. A declarative plugin has nothing to run and gets an
-/// empty report. With `text` the heading is printed and the output of the build goes to
-/// standard output.
+/// Runs the tests of `project`: the smoke run and the scenarios for a code plugin, and the checks of
+/// the declared contributions. With `text` the heading is printed and the output of the build goes
+/// to standard output.
 pub fn execute(project: &Project, text: bool) -> Result<Report, String> {
+    execute_with(project, text, false)
+}
+
+/// Like [`execute`]. With `snapshots` the snapshots of the pages are written instead of compared.
+fn execute_with(project: &Project, text: bool, snapshots: bool) -> Result<Report, String> {
     let mut report = Report::default();
-    if project.kind() == Kind::Declarative {
-        return Ok(report);
-    }
-    let budget = Budget::load(project)?;
-    let workspace = Workspace::open(project)?;
     if text {
         style::section(
             "Test",
@@ -356,14 +429,27 @@ pub fn execute(project: &Project, text: bool) -> Result<Report, String> {
             ),
         );
     }
-    match build::build(project, !text) {
-        Ok(built) => {
-            report.add("builds", None);
-            smoke::run(&mut report, project, &built.command, &workspace, &budget);
-            scenario::run_all(&mut report, project, &built.command, &workspace);
+    if project.kind() == Kind::Code {
+        let budget = Budget::load(project)?;
+        let workspace = Workspace::open(project)?;
+        match build::build(project, !text) {
+            Ok(built) => {
+                report.add("builds", None);
+                let command = &built.command;
+                smoke::run(
+                    &mut report,
+                    project,
+                    command,
+                    &workspace,
+                    &budget,
+                    snapshots,
+                );
+                scenario::run_all(&mut report, project, command, &workspace);
+            }
+            Err(error) => report.add("builds", Some(error)),
         }
-        Err(error) => report.add("builds", Some(error)),
     }
+    declared::run(&mut report, project);
     Ok(report)
 }
 
@@ -378,15 +464,11 @@ pub fn run(args: &[String]) -> ExitCode {
         Err(error) => return args.fail(&error),
     };
     let json = args.flag("json");
-    if project.kind() == Kind::Declarative && !json {
-        style::section("Test", &format!("{} {}", project.name(), project.version()));
-        println!(
-            "  {}\n",
-            style::dim("Nothing to test, a declarative plugin has no process.")
-        );
-        return ExitCode::SUCCESS;
+    let ci = args.flag("ci");
+    if ci {
+        style::plain();
     }
-    let report = match execute(&project, !json) {
+    let report = match execute_with(&project, !json, args.flag("snapshots")) {
         Ok(report) => report,
         Err(error) => return args.fail(&error),
     };
@@ -394,11 +476,30 @@ pub fn run(args: &[String]) -> ExitCode {
         print_json(&project, &report);
     } else {
         print_text(&report);
+        if ci {
+            annotate(&project, &report);
+        }
     }
     if report.failed() == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+/// Prints one annotation for each failure, warning and skipped check.
+fn annotate(project: &Project, report: &Report) {
+    for check in report.checks.iter().chain(&report.scenarios) {
+        if let Some(detail) = &check.failure {
+            let file = check.file.as_ref().map(|file| ci::relative(project, file));
+            ci::annotate(ci::Kind::Error, file.as_deref(), None, &check.name, detail);
+        }
+    }
+    for warning in &report.warnings {
+        ci::annotate(ci::Kind::Warning, None, None, "warning", warning);
+    }
+    for (name, reason) in &report.skipped {
+        ci::annotate(ci::Kind::Notice, None, None, name, reason);
     }
 }
 
@@ -411,6 +512,7 @@ fn print_json(project: &Project, report: &Report) {
             "plugin": project.id(),
             "checks": report.checks.iter().map(check).collect::<Vec<_>>(),
             "scenarios": report.scenarios.iter().map(check).collect::<Vec<_>>(),
+            "skipped": report.skipped.iter().map(|(name, reason)| json!({ "name": name, "reason": reason })).collect::<Vec<_>>(),
             "measurements": {
                 "startupMs": measured.startup_ms,
                 "slowestAnswerMs": measured.answer_ms,
@@ -463,6 +565,13 @@ fn print_text(report: &Report) {
             }
         }
     }
+    if !report.skipped.is_empty() {
+        style::section("Skipped", "");
+        for (name, reason) in &report.skipped {
+            println!("  {} {}", style::dim("-"), name);
+            println!("      {}", style::dim(reason));
+        }
+    }
     for (title, lines) in [
         ("Warnings", &report.warnings),
         ("Notices of the process", &report.notices),
@@ -482,7 +591,9 @@ fn print_text(report: &Report) {
     }
     let total = report.checks.len() + report.scenarios.len();
     println!();
-    if failed == 0 {
+    if total == 0 {
+        println!("  {}", style::dim("Nothing to test."));
+    } else if failed == 0 {
         println!("  {}", style::ok(&format!("All {total} checks passed.")));
     } else {
         println!(

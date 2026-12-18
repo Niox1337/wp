@@ -16,14 +16,14 @@ use serde_json::{Value, json};
 
 use crate::args::{self, Spec};
 use crate::project::Project;
-use crate::{style, winc};
+use crate::{ci, style, winc};
 
 pub use audit::{Permission, programs};
 
 const SPEC: Spec = Spec {
-    usage: "wp check [FOLDER]",
+    usage: "wp check [FOLDER] [--ci]",
     positionals: 1,
-    flags: &[],
+    flags: &[("ci", false)],
     help,
 };
 
@@ -32,9 +32,10 @@ fn help() -> String {
         "wp check",
         "report problems in a plugin before it is loaded or published",
         SPEC.usage,
-        &[(
-            "What it does",
-            "Runs winc plugin check when Winc is found, then checks the registry rules, the versions in\n\
+        &[
+            (
+                "What it does",
+                "Runs winc plugin check when Winc is found, then checks the registry rules, the versions in\n\
                  plugin.json, the process manifest and CHANGELOG.md, locale keys, paths, the dependencies of a\n\
                  process that runs from source, the license text, vendored code, and what the README says about\n\
                  programs and platforms. Explains what each permission allows, and looks for network use,\n\
@@ -43,7 +44,14 @@ fn help() -> String {
                  wp explain CODE tells what a finding means.\n\
                  \n\
                  The exit code is 1 when there are errors. Warnings do not change it.",
-        )],
+            ),
+            (
+                "Continuous integration",
+                "--ci turns colors off and, after the normal text, prints one GitHub annotation line for each\n\
+             finding, with the file relative to the repository root. It does not change the exit code and\n\
+             prints nothing extra with --json.",
+            ),
+        ],
     )
 }
 
@@ -218,6 +226,10 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(project) => project,
         Err(error) => return args.fail(&error),
     };
+    let ci = args.flag("ci");
+    if ci {
+        style::plain();
+    }
     let (report, permissions) = inspect(&project, args.winc().as_deref());
     let errors = report.count(Level::Error);
     let warnings = report.count(Level::Warning);
@@ -242,11 +254,36 @@ pub fn run(args: &[String]) -> ExitCode {
             counted(warnings, "warning"),
             counted(notes, "note")
         );
+        if ci {
+            annotate(&project, &report);
+        }
     }
     if errors > 0 {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// Prints one annotation for each finding.
+fn annotate(project: &Project, report: &Report) {
+    for finding in report.findings() {
+        let kind = match finding.level {
+            Level::Error => ci::Kind::Error,
+            Level::Warning => ci::Kind::Warning,
+            Level::Note => ci::Kind::Notice,
+        };
+        let file = finding
+            .file
+            .as_ref()
+            .map(|file| ci::relative(project, &project.folder.join(file)));
+        ci::annotate(
+            kind,
+            file.as_deref(),
+            finding.line,
+            finding.code,
+            &finding.message,
+        );
     }
 }
 

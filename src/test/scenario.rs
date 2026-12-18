@@ -36,7 +36,11 @@ pub fn run_all(report: &mut Report, project: &Project, command: &[String], works
             }
             Err(error) => (stem, Some(error)),
         };
-        report.scenarios.push(super::Check { name, failure });
+        report.scenarios.push(super::Check {
+            name,
+            failure,
+            file: Some(file),
+        });
     }
 }
 

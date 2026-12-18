@@ -20,12 +20,19 @@ pub fn check_render(params: &Value) -> Vec<String> {
         }
         None => checker.problem("", "nodes is not an array".to_owned()),
     }
-    let limit = limit("nodes");
-    if checker.count > limit {
-        checker.problem(
-            "",
-            format!("{} nodes are over the limit of {limit}", checker.count),
-        );
+    let counts = [
+        ("the number of nodes", checker.count, "nodes"),
+        ("the number of inputs", checker.inputs, "inputs"),
+        (
+            "the number of editable code boxes",
+            checker.code_inputs,
+            "codeInputs",
+        ),
+    ];
+    for (what, count, key) in counts {
+        if let Some(message) = over(what, count, key) {
+            checker.problem("", message);
+        }
     }
     checker.problems
 }
@@ -56,14 +63,23 @@ pub fn buttons(nodes: &[Value]) -> Vec<String> {
     found
 }
 
-fn limit(name: &str) -> usize {
+/// The value of the limit `name` of `capabilities.limits`.
+pub fn limit(name: &str) -> usize {
     capabilities()["limits"][name].as_u64().unwrap_or(u64::MAX) as usize
+}
+
+/// A problem that names the limit `key` when `count` is above it.
+fn over(what: &str, count: usize, key: &str) -> Option<String> {
+    let max = limit(key);
+    (count > max).then(|| format!("{what} is {count}, over the limit {key} of {max}"))
 }
 
 #[derive(Default)]
 struct Checker {
     ids: HashSet<String>,
     count: usize,
+    inputs: usize,
+    code_inputs: usize,
     problems: Vec<String>,
 }
 
@@ -90,15 +106,15 @@ impl Checker {
         if !known {
             return self.problem(at, format!("type \"{kind}\" is not a node type"));
         }
-        if depth > limit("depth") {
-            self.problem(
-                at,
-                format!("is nested deeper than {} levels", limit("depth")),
-            );
+        if let Some(message) = over("the nesting depth", depth, "depth") {
+            self.problem(at, message);
         }
         self.id(map, kind, at);
         for message in required(map, kind) {
             self.problem(at, format!("{kind} {message}"));
+        }
+        for message in self.bounds(map, kind) {
+            self.problem(at, message);
         }
         if let Some(children) = map.get("children").and_then(Value::as_array) {
             for (index, child) in children.iter().enumerate() {
@@ -119,11 +135,10 @@ impl Checker {
         match map.get("id") {
             Some(Value::String(id)) => {
                 let length = id.chars().count();
-                if !(1..=limit("id")).contains(&length) {
-                    self.problem(
-                        at,
-                        format!("id has {length} characters, it needs 1 to {}", limit("id")),
-                    );
+                if length == 0 {
+                    self.problem(at, "id is empty".to_owned());
+                } else if let Some(message) = over("the id length", length, "id") {
+                    self.problem(at, message);
                 } else if !self.ids.insert(id.clone()) {
                     self.problem(at, format!("id \"{id}\" is used twice"));
                 }
@@ -132,6 +147,99 @@ impl Checker {
             None if needed => self.problem(at, format!("{kind} needs an id")),
             None => {}
         }
+    }
+}
+
+impl Checker {
+    /// The fields of a node of `kind` that are over a limit, and the inputs it adds to the page.
+    fn bounds(&mut self, map: &Map<String, Value>, kind: &str) -> Vec<String> {
+        let text = |key: &str| map.get(key).and_then(Value::as_str);
+        let chars = |key: &str| text(key).map(|text| text.chars().count());
+        let bytes = |key: &str| text(key).map(str::len);
+        let items = |key: &str| map.get(key).and_then(Value::as_array).map(Vec::len);
+        let mut found = Vec::new();
+        let mut check = |what: &str, count: Option<usize>, key: &str| {
+            found.extend(count.and_then(|count| over(what, count, key)));
+        };
+        let editable = map.get("editable") == Some(&Value::Bool(true));
+        match kind {
+            "heading" | "button" | "link" | "progress" => {
+                check("the text length", chars("text"), "text");
+            }
+            "text" => {
+                check("the text length", chars("text"), "richText");
+                check("the number of spans", items("spans"), "spans");
+            }
+            "input" => {
+                check("the value length", chars("value"), "fieldText");
+                self.inputs += 1;
+            }
+            "code" => {
+                let key = if editable { "codeText" } else { "text" };
+                check("the text length", chars("text"), key);
+                check("the language length", chars("language"), "language");
+                self.code_inputs += usize::from(editable);
+            }
+            "markdown" => check("the source size in bytes", bytes("source"), "markdown"),
+            "math" => check("the latex length", chars("latex"), "math"),
+            "svg" => check("the source size in bytes", bytes("source"), "svg"),
+            "image" => check(
+                "the image size in bytes",
+                bytes("data").map(|length| length / 4 * 3),
+                "image",
+            ),
+            "list" => {
+                check("the number of items", items("items"), "listItems");
+                let lengths = (map
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten())
+                .filter_map(|item| Some(item.as_str()?.chars().count()));
+                for length in lengths {
+                    check("the length of an item", Some(length), "text");
+                }
+            }
+            "select" => {
+                let key = if map.get("kind").is_none_or(|kind| kind == "dropdown") {
+                    "dropdown"
+                } else {
+                    "options"
+                };
+                check("the number of options", items("options"), key);
+            }
+            "tabs" => check("the number of children", items("children"), "tabs"),
+            "animation" => check("the number of frames", items("frames"), "frames"),
+            "table" => {
+                let rows: Vec<&Vec<Value>> = ["head", "body"]
+                    .iter()
+                    .filter_map(|key| map.get(*key)?.as_array())
+                    .flatten()
+                    .filter_map(Value::as_array)
+                    .collect();
+                let widest = rows.iter().map(|row| row.len()).max().unwrap_or(0);
+                check("the number of columns", Some(widest), "tableColumns");
+                check(
+                    "the number of cells",
+                    Some(widest * rows.len()),
+                    "tableCells",
+                );
+                for cell in rows.iter().copied().flatten() {
+                    let length = cell.as_str().or(cell["text"].as_str());
+                    check(
+                        "the length of a cell",
+                        length.map(|t| t.chars().count()),
+                        "cellText",
+                    );
+                }
+            }
+            _ => {}
+        }
+        check("the tooltip length", chars("tooltip"), "tooltip");
+        for key in ["label", "placeholder", "alt", "caption"] {
+            check(&format!("the {key} length"), chars(key), "text");
+        }
+        found
     }
 }
 
@@ -152,11 +260,9 @@ fn required(map: &Map<String, Value>, kind: &str) -> Vec<String> {
             "a text string or spans",
         ),
         "list" => need(
-            array("items").is_some_and(|items| {
-                (1..=limit("listItems")).contains(&items.len())
-                    && items.iter().all(Value::is_string)
-            }),
-            "1 to 100 items that are strings",
+            array("items")
+                .is_some_and(|items| !items.is_empty() && items.iter().all(Value::is_string)),
+            "items that are strings",
         ),
         "progress" => need(
             map.get("value").is_some_and(Value::is_number),

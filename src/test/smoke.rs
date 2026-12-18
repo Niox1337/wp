@@ -7,10 +7,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::measure;
-use super::nodes;
 use super::session::{Session, describe};
-use super::{Budget, Report, Workspace, capabilities};
+use super::watch::Watch;
+use super::{Budget, Report, Workspace, capabilities, diff, measure, nodes};
 use crate::project::Project;
 
 /// How long a message of the process is waited for.
@@ -21,6 +20,8 @@ pub const EXIT_GRACE: Duration = Duration::from_secs(2);
 const IDLE: Duration = Duration::from_secs(1);
 /// The Winc version reported to the process.
 const WINC_VERSION: &str = "0.3.601";
+/// The lines of the large document sent to a process that follows documents, about 2.5 MB.
+const LARGE_LINES: usize = 208_000;
 
 /// The outcome of a step: an error stops the run, a message marks the step failed.
 type Step = Result<Option<String>, String>;
@@ -63,13 +64,15 @@ pub fn initialize(project: &Project, workspace: &Workspace) -> Value {
     })
 }
 
-/// Runs the smoke run of `command` and adds its checks and measurements to `report`.
+/// Runs the smoke run of `command` and adds its checks and measurements to `report`. With
+/// `snapshots` the snapshots of the pages are written instead of compared.
 pub fn run(
     report: &mut Report,
     project: &Project,
     command: &[String],
     workspace: &Workspace,
     budget: &Budget,
+    snapshots: bool,
 ) {
     let session = match Session::spawn(command, &project.folder) {
         Ok(session) => session,
@@ -84,10 +87,14 @@ pub fn run(
         responses: HashMap::new(),
         nodes: HashMap::new(),
         problems: Vec::new(),
+        stray: Vec::new(),
         number: 0,
+        snapshots,
+        watch: Watch::new(project, workspace, command),
     };
     let _ = smoke.flow();
     smoke.report.stderr = smoke.session.stderr_tail(20);
+    smoke.watch.finish(smoke.report);
     drop(smoke);
     budget.check(report);
 }
@@ -108,8 +115,13 @@ struct Smoke<'a> {
     nodes: HashMap<String, Vec<Value>>,
     /// Problems found in renders since the last `take_problems`.
     problems: Vec<String>,
+    /// Answers of the process that match no request.
+    stray: Vec<String>,
     /// The last page or document number handed out.
     number: u64,
+    /// Whether the snapshots of the pages are written instead of compared.
+    snapshots: bool,
+    watch: Watch,
 }
 
 impl Smoke<'_> {
@@ -150,6 +162,7 @@ impl Smoke<'_> {
                 Ok(smoke.take_problems())
             })?;
         }
+        self.robustness()?;
         self.step("exits within 2 seconds after winc/exit", |smoke| {
             smoke.session.notify("winc/exit", json!({}))?;
             Ok(match smoke.session.exit(EXIT_GRACE) {
@@ -202,6 +215,7 @@ impl Smoke<'_> {
                 Ok(Some(format!("no winc/render within {} s", WAIT.as_secs())))
             }
         })?;
+        self.snapshot(id);
         if let Some(buttons) = self.nodes.get(id).map(|nodes| nodes::buttons(nodes)) {
             self.step(format!("page {id} nodes are valid"), |smoke| {
                 Ok(smoke.take_problems())
@@ -320,7 +334,82 @@ impl Smoke<'_> {
                 .notify("winc/documentClosed", json!({ "document": document }))?;
             smoke.sync(started)?;
             Ok(smoke.take_problems())
+        })?;
+        let large = self.next_number();
+        self.step("handles a document of 2.5 MB", |smoke| {
+            let text = "sample text\n".repeat(LARGE_LINES);
+            let params = opened(large, Value::Null, language, &text);
+            smoke.session.notify("winc/documentOpened", params)?;
+            smoke.call("winc/unknown", json!({}))?;
+            smoke
+                .session
+                .notify("winc/documentClosed", json!({ "document": large }))?;
+            smoke.call("winc/unknown", json!({}))?;
+            Ok(smoke.take_problems())
         })
+    }
+
+    /// Sends a notification no version of the protocol defines, a request with members no version
+    /// defines and a cancellation of a finished request, and checks that the process keeps working.
+    fn robustness(&mut self) -> Result<(), Halt> {
+        self.step("ignores an unknown notification", |smoke| {
+            smoke.notify_and_settle("winc/futureNotification", json!({ "future": true }))
+        })?;
+        self.step("answers a request with unknown members", |smoke| {
+            let extra = json!({ "futureMember": true });
+            let (response, _) = smoke.call_with("winc/unknown", json!({ "future": 1 }), extra)?;
+            Ok((response["error"]["code"] != -32601)
+                .then(|| format!("the answer is {}", compact(&response))))
+        })?;
+        self.step("ignores $/cancelRequest of a finished request", |smoke| {
+            smoke.notify_and_settle("$/cancelRequest", json!({ "id": 1 }))
+        })
+    }
+
+    /// Sends a notification and waits until the process has handled it. Fails when the process
+    /// answered it, and reports the problems of the messages the process sent.
+    fn notify_and_settle(&mut self, method: &str, params: Value) -> Step {
+        self.stray.clear();
+        self.session.notify(method, params)?;
+        self.call("winc/unknown", json!({}))?;
+        if self.stray.is_empty() {
+            return Ok(self.take_problems());
+        }
+        let stray = std::mem::take(&mut self.stray);
+        Ok(Some(format!(
+            "the process answered with {}",
+            stray.join(", ")
+        )))
+    }
+
+    /// Writes the snapshot of the page `id`, or compares the page with it when it exists.
+    fn snapshot(&mut self, id: &str) {
+        let Some(nodes) = self.nodes.get(id) else {
+            return;
+        };
+        let tree = Value::Array(nodes.clone());
+        let path = (self.project.tests_dir().join("snapshots")).join(format!("{id}.json"));
+        if self.snapshots {
+            let text = serde_json::to_string_pretty(&tree).unwrap_or_default() + "\n";
+            let written = path
+                .parent()
+                .map_or(Ok(()), fs::create_dir_all)
+                .and_then(|()| fs::write(&path, text))
+                .err()
+                .map(|error| format!("{}: {error}", path.display()));
+            let name = format!("page {id} snapshot is written");
+            return self.report.add_at(name, written, path);
+        }
+        let failure = match fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<Value>(&text) {
+                Ok(saved) => diff::values("nodes", &saved, &tree),
+                Err(error) => Some(format!("{}: {error}", path.display())),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(error) => Some(format!("{}: {error}", path.display())),
+        };
+        let name = format!("page {id} matches its snapshot");
+        self.report.add_at(name, failure, path);
     }
 
     /// The actions the manifest targets as `main:<plugin id>.<action>`.
@@ -359,6 +448,7 @@ impl Smoke<'_> {
             let peak = &mut self.report.measurements.memory_mb;
             *peak = Some(peak.map_or(mb, |peak| peak.max(mb)));
         }
+        self.watch.sample(self.session.pid());
         match outcome {
             Ok(failure) => {
                 self.report.add(name, failure);
@@ -373,8 +463,18 @@ impl Smoke<'_> {
 
     /// Sends a request and waits for its answer. Returns the answer and the time it took.
     fn call(&mut self, method: &str, params: Value) -> Result<(Value, Duration), String> {
+        self.call_with(method, params, json!({}))
+    }
+
+    /// Like `call`, with the members of the object `extra` added to the request.
+    fn call_with(
+        &mut self,
+        method: &str,
+        params: Value,
+        extra: Value,
+    ) -> Result<(Value, Duration), String> {
         let started = Instant::now();
-        let id = self.session.request(method, params)?;
+        let id = self.session.request(method, params, extra)?;
         self.pending.insert(id);
         if !self.pump(
             WAIT,
@@ -420,12 +520,31 @@ impl Smoke<'_> {
             let Some(message) = self.session.recv(left)? else {
                 return Ok(false);
             };
+            self.check_size(&message);
             if want(&self.absorb(&message)) {
                 return Ok(true);
             }
             if Instant::now() >= deadline {
                 return Ok(false);
             }
+        }
+    }
+
+    /// Records a problem when the last message of the process is longer than its limit.
+    fn check_size(&mut self, message: &Value) {
+        let method = message["method"].as_str();
+        let large = method.is_some_and(|method| {
+            capabilities()["largeMessages"]
+                .as_array()
+                .is_some_and(|methods| methods.iter().any(|known| known == method))
+        });
+        let key = if large { "message" } else { "messageOther" };
+        let (length, limit) = (self.session.last_len, nodes::limit(key));
+        if length > limit {
+            let name = method.map_or("a response".to_owned(), str::to_owned);
+            self.problems.push(format!(
+                "{name} has {length} bytes, over the limit {key} of {limit}"
+            ));
         }
     }
 
@@ -478,10 +597,13 @@ impl Smoke<'_> {
                 self.report.warn(format!(
                     "the process answered with the id {id}, which matches no request"
                 ));
+                self.stray.push(compact(message));
             }
-            (None, None) => self
-                .report
-                .warn("a message of the process has neither a method nor an id".to_owned()),
+            (None, None) => {
+                self.report
+                    .warn("a message of the process has neither a method nor an id".to_owned());
+                self.stray.push(compact(message));
+            }
         }
         Seen::Other
     }

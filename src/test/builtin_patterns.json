@@ -1,0 +1,104 @@
+{
+  "winc:gcc": [
+    {
+      "regexp": "^(.+?):(\\d+):(?:(\\d+):)? (?:fatal |runtime )?(error|warning|note): (.*?)(?: \\[(-W[^\\]]+)\\])?$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "severity": 4,
+      "message": 5,
+      "code": 6
+    }
+  ],
+  "winc:rustc": [
+    {
+      "regexp": "^(.+?):(\\d+):(\\d+): (error|warning)(?:\\[([\\w:]+)\\])?: (.*)$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "severity": 4,
+      "message": 6,
+      "code": 5
+    },
+    {
+      "regexp": "^\\s*(--> (.+?):(\\d+):(\\d+))$",
+      "file": 2,
+      "line": 3,
+      "column": 4,
+      "message": 1
+    },
+    {
+      "regexp": "^(thread '[^']*'(?: \\(\\d+\\))? panicked) at (.+?):(\\d+):(\\d+):?$",
+      "file": 2,
+      "line": 3,
+      "column": 4,
+      "message": 1
+    }
+  ],
+  "winc:tsc": [
+    {
+      "regexp": "^(.+?)\\((\\d+),(\\d+)\\): (error|warning) (TS\\d+): (.*)$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "severity": 4,
+      "message": 6,
+      "code": 5
+    },
+    {
+      "regexp": "^(.+?):(\\d+):(\\d+) - (error|warning) (TS\\d+): (.*)$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "severity": 4,
+      "message": 6,
+      "code": 5
+    }
+  ],
+  "winc:go": [
+    {
+      "regexp": "^(?:vet: )?(\\S.*?\\.go):(\\d+):(?:(\\d+):)? (.*)$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "message": 4
+    },
+    {
+      "regexp": "^\\s+(\\S+\\.go):(\\d+): (.*)$",
+      "file": 1,
+      "line": 2,
+      "message": 3
+    }
+  ],
+  "winc:python": [
+    {
+      "regexp": "^\\s*(File \"([^<\"][^\"]*)\", line (\\d+)(?:, in .*)?)$",
+      "file": 2,
+      "line": 3,
+      "message": 1
+    },
+    {
+      "regexp": "^(.+?\\.pyi?):(\\d+):(?:(\\d+):)? (error|warning|note): (.*?)(?:  \\[([\\w-]+)\\])?$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "severity": 4,
+      "message": 5,
+      "code": 6
+    },
+    {
+      "regexp": "^(.+?\\.pyi?):(\\d+):(\\d+): (([A-Z]+\\d+) .*)$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "message": 4,
+      "code": 5
+    },
+    {
+      "regexp": "^(.+?\\.py):(\\d+): ([A-Z]\\w*)$",
+      "file": 1,
+      "line": 2,
+      "message": 3
+    }
+  ]
+}

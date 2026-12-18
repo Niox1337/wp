@@ -177,8 +177,8 @@ fn find_plugin() -> Result<PathBuf, String> {
     }
 }
 
-/// The key of the current platform in a per-platform `main.command`.
-fn platform() -> &'static str {
+/// The key of the current platform in a per-platform value.
+pub fn platform() -> &'static str {
     if cfg!(target_os = "macos") {
         "macos"
     } else if cfg!(windows) {
@@ -191,7 +191,7 @@ fn platform() -> &'static str {
 /// Splits a command line into words without a shell. Single quotes keep their content as it
 /// is, inside double quotes `\"` and `\\` are escapes, and a word that starts with `~/` outside
 /// quotes keeps the `~`.
-fn split_command(command: &str) -> Result<Vec<String>, String> {
+pub fn split_command(command: &str) -> Result<Vec<String>, String> {
     let mut words = Vec::new();
     let mut current: Option<String> = None;
     let mut chars = command.chars().peekable();

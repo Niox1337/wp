@@ -2,14 +2,24 @@
 
 use std::io::IsTerminal;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use inquire::ui::{Attributes, Color, RenderConfig, StyleSheet, Styled};
 
-/// Whether standard output is a terminal and `NO_COLOR` is unset.
+static PLAIN: AtomicBool = AtomicBool::new(false);
+
+/// Turns colors off for the rest of the run.
+pub fn plain() {
+    PLAIN.store(true, Ordering::Relaxed);
+}
+
+/// Whether standard output is a terminal, `NO_COLOR` is unset and [`plain`] was not called.
 fn enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED
-        .get_or_init(|| std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none())
+    !PLAIN.load(Ordering::Relaxed)
+        && *ENABLED.get_or_init(|| {
+            std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+        })
 }
 
 /// Wraps `text` in the ANSI escape `code` when colors are enabled.

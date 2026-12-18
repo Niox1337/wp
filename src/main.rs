@@ -4,6 +4,7 @@ mod add;
 mod args;
 mod build;
 mod check;
+mod ci;
 mod dev;
 mod development;
 mod docs;
@@ -38,7 +39,7 @@ fn usage() -> String {
          add [WHAT]       Add a contribution or capability to an existing plugin\n  \
          build [FOLDER]   Build the process of a code plugin into .winc-bin\n  \
          check [FOLDER]   Report problems in a plugin folder before it is loaded or published\n  \
-         test [FOLDER]    Run the process of a code plugin against a pretend Winc\n  \
+         test [FOLDER]    Run a code plugin against a pretend Winc and test what the manifest declares\n  \
          dev [FOLDER]     Open a separate Winc with the plugin loaded for manual testing\n  \
          lint [FOLDER]    Run the linters and format checks of the process language\n  \
          docs QUERY       Search the plugin docs offline or print one page\n  \

@@ -1,9 +1,9 @@
 //! A plugin process and the framed JSON-RPC messages exchanged with it.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -12,49 +12,82 @@ use serde_json::{Value, json};
 
 /// What the reader thread found on standard output.
 enum Event {
-    Message(Value),
+    /// A message and the length of its body in bytes.
+    Message(Value, usize),
     /// The stream broke the frame format, so no further message can be found.
     Broken(String),
     Closed,
 }
 
+/// How long the process has to take a message from its standard input.
+const WRITE: Duration = Duration::from_secs(10);
+
+/// The thread that writes to standard input: it takes a frame and reports when it is written.
+/// Dropping it closes standard input.
+struct Writer {
+    frames: Sender<String>,
+    written: Receiver<io::Result<()>>,
+}
+
 /// A running plugin process.
 pub struct Session {
     child: Child,
-    stdin: Option<ChildStdin>,
+    stdin: Option<Writer>,
     events: Receiver<Event>,
     stderr: Arc<Mutex<Vec<String>>>,
     /// When the process was started.
     pub started: Instant,
+    /// The length of the body of the message `recv` returned last.
+    pub last_len: usize,
     next_id: u64,
 }
 
 impl Session {
     /// Starts `command` in `folder` with `NO_COLOR=1`, the way Winc does.
     pub fn spawn(command: &[String], folder: &Path) -> Result<Self, String> {
+        Self::spawn_with(command, folder, &[])
+    }
+
+    /// Starts `command` like [`Session::spawn`] with the environment variables `env` added.
+    pub fn spawn_with(
+        command: &[String],
+        folder: &Path,
+        env: &[(String, String)],
+    ) -> Result<Self, String> {
         let mut child = Command::new(&command[0])
             .args(&command[1..])
             .current_dir(folder)
             .env("NO_COLOR", "1")
+            .envs(env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| format!("cannot start {}: {error}", command[0]))?;
         let started = Instant::now();
-        let stdin = child.stdin.take();
+        let mut stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
         let stderr = child.stderr.take().expect("stderr is piped");
+        let (frames, next) = mpsc::channel::<String>();
+        let (done, written) = mpsc::channel();
+        thread::spawn(move || {
+            for frame in next {
+                let result = (stdin.write_all(frame.as_bytes())).and_then(|()| stdin.flush());
+                if done.send(result).is_err() {
+                    return;
+                }
+            }
+        });
         let (sender, events) = mpsc::channel();
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             loop {
                 let event = match read_frame(&mut reader) {
-                    Ok(Some(message)) => Event::Message(message),
+                    Ok(Some((message, length))) => Event::Message(message, length),
                     Ok(None) => Event::Closed,
                     Err(error) => Event::Broken(error),
                 };
-                let last = !matches!(event, Event::Message(_));
+                let last = !matches!(event, Event::Message(..));
                 if sender.send(event).is_err() || last {
                     return;
                 }
@@ -72,10 +105,11 @@ impl Session {
         });
         Ok(Self {
             child,
-            stdin,
+            stdin: Some(Writer { frames, written }),
             events,
             stderr: lines,
             started,
+            last_len: 0,
             next_id: 0,
         })
     }
@@ -85,18 +119,25 @@ impl Session {
         self.child.id()
     }
 
-    /// Writes `message` as one frame, adding `jsonrpc` when it is missing.
+    /// Writes `message` as one frame, adding `jsonrpc` when it is missing. Fails when the process
+    /// does not take it within [`WRITE`].
     pub fn send(&mut self, mut message: Value) -> Result<(), String> {
         if let Some(map) = message.as_object_mut() {
             map.entry("jsonrpc").or_insert_with(|| json!("2.0"));
         }
         let body = message.to_string();
         let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
-        let stdin = self.stdin.as_mut().ok_or("standard input is closed")?;
-        stdin
-            .write_all(frame.as_bytes())
-            .and_then(|()| stdin.flush())
-            .map_err(|error| format!("cannot write to the process: {error}"))
+        let stdin = self.stdin.as_ref().ok_or("standard input is closed")?;
+        // A frame the thread cannot take makes the receive below fail.
+        let _ = stdin.frames.send(frame);
+        match stdin.written.recv_timeout(WRITE) {
+            Ok(result) => result.map_err(|error| format!("cannot write to the process: {error}")),
+            Err(RecvTimeoutError::Timeout) => Err(format!(
+                "the process did not read its standard input for {} s",
+                WRITE.as_secs()
+            )),
+            Err(RecvTimeoutError::Disconnected) => Err("standard input is closed".to_owned()),
+        }
     }
 
     /// Sends a notification.
@@ -104,11 +145,16 @@ impl Session {
         self.send(json!({ "method": method, "params": params }))
     }
 
-    /// Sends a request with a new id and returns the id.
-    pub fn request(&mut self, method: &str, params: Value) -> Result<u64, String> {
+    /// Sends a request with a new id and returns the id. The members of the object `extra`
+    /// are added to the message itself.
+    pub fn request(&mut self, method: &str, params: Value, extra: Value) -> Result<u64, String> {
         self.next_id += 1;
         let id = self.next_id;
-        self.send(json!({ "id": id, "method": method, "params": params }))?;
+        let mut message = json!({ "id": id, "method": method, "params": params });
+        if let (Some(map), Value::Object(extra)) = (message.as_object_mut(), extra) {
+            map.extend(extra);
+        }
+        self.send(message)?;
         Ok(id)
     }
 
@@ -116,8 +162,11 @@ impl Session {
     /// stream or an exit is an error.
     pub fn recv(&mut self, wait: Duration) -> Result<Option<Value>, String> {
         match self.events.recv_timeout(wait) {
-            Ok(Event::Message(message)) if message.is_object() => Ok(Some(message)),
-            Ok(Event::Message(message)) => {
+            Ok(Event::Message(message, length)) if message.is_object() => {
+                self.last_len = length;
+                Ok(Some(message))
+            }
+            Ok(Event::Message(message, _)) => {
                 Err(format!("a message is not a JSON object: {message}"))
             }
             Ok(Event::Broken(error)) => Err(error),
@@ -179,8 +228,9 @@ pub fn describe(status: ExitStatus) -> String {
     }
 }
 
-/// Reads one frame. `None` means the stream ended between frames.
-fn read_frame(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
+/// Reads one frame and returns its body and the length of it. `None` means the stream ended
+/// between frames.
+fn read_frame(reader: &mut impl BufRead) -> Result<Option<(Value, usize)>, String> {
     let mut length: Option<usize> = None;
     let mut first = true;
     loop {
@@ -233,6 +283,6 @@ fn read_frame(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
     }
     let body = String::from_utf8(body).map_err(|_| "a frame body is not UTF-8".to_owned())?;
     serde_json::from_str(&body)
-        .map(Some)
+        .map(|message| Some((message, length)))
         .map_err(|error| format!("a frame body is not JSON: {error}"))
 }
