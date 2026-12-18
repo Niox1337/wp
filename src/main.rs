@@ -9,6 +9,7 @@ mod edit;
 mod git;
 mod guide;
 mod init;
+mod locale;
 mod plugin;
 mod project;
 mod publish;
@@ -32,6 +33,7 @@ fn usage() -> String {
          check [FOLDER]   Report problems in a plugin folder before it is loaded or published\n  \
          test [FOLDER]    Run the process of a code plugin against a pretend Winc\n  \
          dev [FOLDER]     Open a separate Winc with the plugin loaded for manual testing\n  \
+         locale [FOLDER]  List, add, fill, export and import the languages of a plugin\n  \
          release [FOLDER] Raise the version, build archives, commit, tag, push and release\n  \
          publish [FOLDER] Register the plugin in Winc Registry or update its registration\n  \
          guide            Write or refresh the guide for coding agents at the repository root\n  \
@@ -65,6 +67,7 @@ fn main() -> ExitCode {
         Some("check") => check::run(&args[1..]),
         Some("test") => test::run(&args[1..]),
         Some("dev") => dev::run(&args[1..]),
+        Some("locale") => locale::run(&args[1..]),
         Some("release") => release::run(&args[1..]),
         Some("publish") => publish::run(&args[1..]),
         Some("guide") => guide::run(&args[1..]),

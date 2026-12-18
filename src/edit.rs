@@ -10,6 +10,8 @@ use crate::plugin::layout;
 /// in characters.
 struct Item {
     key: String,
+    /// Where the member starts, at its key in an object.
+    from: usize,
     start: usize,
     end: usize,
 }
@@ -95,6 +97,7 @@ fn items(text: &[char], open: usize) -> Option<(Vec<Item>, usize)> {
         if matches!(text.get(i)?, '}' | ']') {
             return Some((found, i));
         }
+        let from = i;
         let mut key = String::new();
         if object {
             if text[i] != '"' {
@@ -112,7 +115,12 @@ fn items(text: &[char], open: usize) -> Option<(Vec<Item>, usize)> {
         if end == i {
             return None;
         }
-        found.push(Item { key, start: i, end });
+        found.push(Item {
+            key,
+            from,
+            start: i,
+            end,
+        });
         i = skip_space(text, end);
         if text.get(i) == Some(&',') {
             i += 1;
@@ -256,6 +264,49 @@ pub fn set(text: &str, path: &[&str], value: &Value) -> Result<String, String> {
     Ok(chars.into_iter().collect())
 }
 
+/// The text of a JSON file without the member at `path`. A member on its own line is removed
+/// with the line, a comment after it on that line and the comma that separated it from the
+/// member before it when it was the last one. Comments and the other members stay as they are.
+pub fn remove(text: &str, path: &[&str]) -> Result<String, String> {
+    let missing = || format!("\"{}\" does not exist", path.join("."));
+    let (last, parents) = path.split_last().ok_or_else(missing)?;
+    let mut chars: Vec<char> = text.chars().collect();
+    let mut open = root(&chars);
+    for key in parents {
+        let (found, _) = items(&chars, open).ok_or_else(missing)?;
+        open = found
+            .iter()
+            .find(|item| item.key == *key)
+            .ok_or_else(missing)?
+            .start;
+    }
+    let (found, _) = items(&chars, open).ok_or_else(missing)?;
+    let at = found
+        .iter()
+        .position(|item| item.key == *last)
+        .ok_or_else(missing)?;
+    let item = &found[at];
+    let after = skip_space(&chars, item.end);
+    let comma = chars.get(after) == Some(&',');
+    let tail = if comma { after + 1 } else { item.end };
+    let line = chars[..item.from].iter().rposition(|c| *c == '\n');
+    let line = line.map_or(0, |line| line + 1);
+    let own_line = chars[line..item.from].iter().all(|c| c.is_whitespace());
+    let range = match (line_end(&chars, tail), found.get(at + 1)) {
+        (Some(end), _) if own_line => line..end + 1,
+        (_, Some(next)) => item.from..next.from,
+        _ => item.from..tail,
+    };
+    chars.drain(range);
+    if at > 0 && at + 1 == found.len() && !comma {
+        let separator = skip_space(&chars, found[at - 1].end);
+        if chars.get(separator) == Some(&',') {
+            chars.remove(separator);
+        }
+    }
+    Ok(chars.into_iter().collect())
+}
+
 /// The text of a JSON file with `value` added at the end of the array at `path`, which is
 /// created when it is missing.
 #[allow(dead_code)]
@@ -387,5 +438,22 @@ mod tests {
             plain["contributes"],
             json!({ "version": "1", "commands": [{ "id": "a" }, { "id": "b" }] })
         );
+    }
+
+    #[test]
+    fn removing_a_member_keeps_comments_and_other_members() {
+        let text = "{\n  // texts\n  \"a\": \"1\", // first\n  \"b\": \"2\", // second\n  \"c\": \"3\" // third\n}\n";
+        let edited = remove(text, &["b"]).expect("has b");
+        assert_eq!(
+            edited,
+            "{\n  // texts\n  \"a\": \"1\", // first\n  \"c\": \"3\" // third\n}\n"
+        );
+        let edited = remove(&edited, &["c"]).expect("has c");
+        assert_eq!(edited, "{\n  // texts\n  \"a\": \"1\" // first\n}\n");
+        let inline = remove("{ \"a\": 1, \"b\": 2 }", &["b"]).expect("has b");
+        assert!(
+            serde_json::from_str::<Value>(&inline).is_ok_and(|value| value == json!({ "a": 1 }))
+        );
+        assert!(remove(text, &["d"]).is_err());
     }
 }

@@ -39,7 +39,7 @@ static SEMVER: LazyLock<Regex> = LazyLock::new(|| {
 static README_LOCALE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^README\.([^./]+)\.md$").expect("valid pattern"));
 
-static LOCALE_TAG: LazyLock<Regex> = LazyLock::new(|| {
+pub static LOCALE_TAG: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?$")
         .expect("valid pattern")
 });
@@ -58,7 +58,7 @@ const TRANSLATED: &[&str] = &[
 ];
 
 /// The folders that can hold Python packages shipped with a plugin.
-const PYTHON_VENDORS: &[&str] = &["vendor", "third_party", "site-packages", ".venv", "venv"];
+pub const PYTHON_VENDORS: &[&str] = &["vendor", "third_party", "site-packages", ".venv", "venv"];
 
 /// The rules of the registry that accepts a plugin into its catalog.
 pub fn registry(ctx: &Ctx, report: &mut Report) {
@@ -429,8 +429,7 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
                 .docs(LOCALIZATION);
         }
     }
-    let mut references = BTreeSet::new();
-    references_in(ctx.project.manifest(), &mut references);
+    let references = references(ctx);
     if !ctx.winc_ran {
         for key in references
             .iter()
@@ -446,23 +445,10 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
                 .docs(LOCALIZATION);
         }
     }
-    let sources: String = ctx
-        .tree
-        .iter()
-        .filter(|entry| !entry.link && is_source(&entry.path))
-        .filter_map(|entry| ctx.read(&entry.path))
-        .collect::<Vec<_>>()
-        .join("\n");
-    for key in defined.iter().filter(|key| !references.contains(**key)) {
-        if ["\"", "'", "`"]
-            .iter()
-            .any(|quote| sources.contains(&format!("{quote}{key}{quote}")))
-        {
-            continue;
-        }
+    for key in unused(ctx, &references, &defined) {
         let (file, text, _) = tables
             .iter()
-            .find(|(_, _, table)| table.contains_key(*key))
+            .find(|(_, _, table)| table.contains_key(key))
             .expect("the key comes from a table");
         report
             .add(
@@ -473,6 +459,38 @@ pub fn locales(ctx: &Ctx, report: &mut Report) {
             .at(*file, line_of(text, &format!("\"{key}\"")))
             .docs(LOCALIZATION);
     }
+}
+
+/// The keys of the `%key%` references in the manifest.
+pub fn references(ctx: &Ctx) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    references_in(ctx.project.manifest(), &mut found);
+    found
+}
+
+/// The keys of `defined` that neither `references` nor a quoted string of a source file names.
+pub fn unused<'a>(
+    ctx: &Ctx,
+    references: &BTreeSet<String>,
+    defined: &BTreeSet<&'a str>,
+) -> Vec<&'a str> {
+    let sources: String = ctx
+        .tree
+        .iter()
+        .filter(|entry| !entry.link && is_source(&entry.path))
+        .filter_map(|entry| ctx.read(&entry.path))
+        .collect::<Vec<_>>()
+        .join("\n");
+    defined
+        .iter()
+        .copied()
+        .filter(|key| !references.contains(*key))
+        .filter(|key| {
+            !["\"", "'", "`"]
+                .iter()
+                .any(|quote| sources.contains(&format!("{quote}{key}{quote}")))
+        })
+        .collect()
 }
 
 fn valid_key(key: &str) -> bool {
@@ -876,7 +894,7 @@ pub fn code(ctx: &Ctx, report: &mut Report) {
 }
 
 /// Whether git ignores `name` in `folder`.
-fn ignored(folder: &Path, name: &str) -> bool {
+pub fn ignored(folder: &Path, name: &str) -> bool {
     Command::new("git")
         .arg("-C")
         .arg(folder)

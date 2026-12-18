@@ -1,7 +1,7 @@
 //! `wp check`: reports problems in a plugin folder before it is loaded, tested or published.
 
 mod audit;
-mod rules;
+pub mod rules;
 mod scan;
 
 use std::fs;
@@ -248,18 +248,9 @@ pub fn run(args: &[String]) -> ExitCode {
 /// Runs every check on `project`. `winc` is the Winc program for its own checks, found in the
 /// usual places when `None`.
 pub fn inspect(project: &Project, winc: Option<&Path>) -> (Report, Vec<Permission>) {
-    let text = fs::read_to_string(project.folder.join("plugin.json")).unwrap_or_default();
-    let mut tree = Vec::new();
-    walk(&project.folder, "", &mut tree);
-    tree.sort_by(|a, b| a.path.cmp(&b.path));
     let mut report = Report::default();
     let winc_ran = winc_findings(winc, project, &mut report);
-    let ctx = Ctx {
-        project,
-        text,
-        tree,
-        winc_ran,
-    };
+    let ctx = context(project, winc_ran);
     rules::registry(&ctx, &mut report);
     rules::versions(&ctx, &mut report);
     rules::locales(&ctx, &mut report);
@@ -269,6 +260,20 @@ pub fn inspect(project: &Project, winc: Option<&Path>) -> (Report, Vec<Permissio
     scan::run(&ctx, &mut report);
     let permissions = audit::permissions(project);
     (report, permissions)
+}
+
+/// What the checks look at in `project`.
+pub fn context(project: &Project, winc_ran: bool) -> Ctx<'_> {
+    let text = fs::read_to_string(project.folder.join("plugin.json")).unwrap_or_default();
+    let mut tree = Vec::new();
+    walk(&project.folder, "", &mut tree);
+    tree.sort_by(|a, b| a.path.cmp(&b.path));
+    Ctx {
+        project,
+        text,
+        tree,
+        winc_ran,
+    }
 }
 
 /// Collects the files under `folder` into `out`, skipping the vendored folders. Links are
