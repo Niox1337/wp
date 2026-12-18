@@ -1,5 +1,6 @@
 //! `wp test`: plays Winc for the process of a code plugin and reports how it behaves.
 
+mod coverage;
 mod declared;
 mod diff;
 mod formatted;
@@ -112,6 +113,11 @@ fn help() -> String {
                  \x20   information or hint.",
             ),
             (
+                "Not exercised",
+                "The report ends with what no test reached: buttons that appeared but were never clicked,\n\
+                 commands, and formatters and problem patterns without files. This is not a failure.",
+            ),
+            (
                 "Continuous integration",
                 "--ci turns colors off and, after the normal text, prints one GitHub annotation line for each\n\
                  failure, warning and skipped check. Files are relative to the repository root. The exit code\n\
@@ -162,6 +168,9 @@ pub struct Report {
     pub notices: Vec<String>,
     /// The last lines the process wrote to standard error.
     pub stderr: Vec<String>,
+    coverage: coverage::Coverage,
+    /// What no test exercised.
+    pub missing: Vec<String>,
 }
 
 impl Report {
@@ -450,6 +459,7 @@ fn execute_with(project: &Project, text: bool, snapshots: bool) -> Result<Report
         }
     }
     declared::run(&mut report, project);
+    report.missing = report.coverage.missing(project);
     Ok(report)
 }
 
@@ -521,6 +531,7 @@ fn print_json(project: &Project, report: &Report) {
             },
             "warnings": report.warnings,
             "notices": report.notices,
+            "notExercised": report.missing,
             "passed": report.failed() == 0,
         })
     );
@@ -575,6 +586,7 @@ fn print_text(report: &Report) {
     for (title, lines) in [
         ("Warnings", &report.warnings),
         ("Notices of the process", &report.notices),
+        ("Not exercised", &report.missing),
     ] {
         if !lines.is_empty() {
             style::section(title, "");

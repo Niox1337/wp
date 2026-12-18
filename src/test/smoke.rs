@@ -224,7 +224,9 @@ impl Smoke<'_> {
                 self.step(format!("click button {button} on page {id}"), |smoke| {
                     let started = Instant::now();
                     let click = json!({ "page": id, "tab": tab, "id": button });
-                    smoke.session.notify("winc/click", click)?;
+                    let message = json!({ "method": "winc/click", "params": click });
+                    smoke.report.coverage.sent(&message);
+                    smoke.session.send(message)?;
                     smoke.sync(started)?;
                     Ok(smoke.take_problems())
                 })?;
@@ -521,6 +523,7 @@ impl Smoke<'_> {
                 return Ok(false);
             };
             self.check_size(&message);
+            self.report.coverage.received(&message);
             if want(&self.absorb(&message)) {
                 return Ok(true);
             }

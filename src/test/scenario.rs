@@ -32,7 +32,10 @@ pub fn run_all(report: &mut Report, project: &Project, command: &[String], works
         let (name, failure) = match read(&file) {
             Ok(scenario) => {
                 let name = scenario["name"].as_str().unwrap_or(&stem).to_owned();
-                (name, play(&scenario, project, command, workspace).err())
+                {
+                    let played = play(report, &scenario, project, command, workspace);
+                    (name, played.err())
+                }
             }
             Err(error) => (stem, Some(error)),
         };
@@ -51,6 +54,7 @@ fn read(file: &Path) -> Result<Value, String> {
 
 /// Starts the process, sends `winc/initialize` and performs the steps in order.
 fn play(
+    report: &mut Report,
     scenario: &Value,
     project: &Project,
     command: &[String],
@@ -67,6 +71,7 @@ fn play(
             if !message.is_object() {
                 return Err(format!("step {number}: send is not an object"));
             }
+            report.coverage.sent(message);
             session
                 .send(message.clone())
                 .map_err(|error| format!("step {number}: {error}"))?;
@@ -81,6 +86,7 @@ fn play(
                         WAIT.as_secs()
                     )
                 })?;
+            report.coverage.received(&got);
             if !contains(want, &got) {
                 return Err(format!("{wanted}\n  received {}", compact(&got)));
             }
