@@ -3,19 +3,18 @@
 use std::path::Path;
 
 use crate::plugin::{
-    Bar, Code, Command, Declarative, FileType, Kind, License, Page, Plugin, Runtime, Tool,
-    default_name, registry_id,
+    Bar, CODE_WINC, Code, Command, Declarative, FileType, Kind, License, Page, Plugin, Runtime,
+    Tool, default_name, registry_id,
 };
 use crate::winc;
 
 use super::ask::{Answer, Asker, Options, Question, anything};
 use super::choices::*;
-use super::{Agent, Plan, plugin_folder};
+use super::{Agent, Plan, is_empty_repository, plugin_folder};
+use crate::project::repository_root;
 
-/// The Winc versions a plugin supports when `winc --version` is unavailable. Code plugins need a
-/// Winc with the code plugin protocol.
+/// The Winc versions a declarative plugin supports when `winc --version` is unavailable.
 const DECLARATIVE_WINC: &str = ">=0.3.601";
-const CODE_WINC: &str = ">=0.3.602";
 
 /// Asks every question. Returns `None` when the author declines the final confirmation.
 pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> {
@@ -72,11 +71,29 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
         "wp writes a guide for your agent at the repository root: the rules its code must follow,\n\
          how to test and publish, and the plugin reference. A guide that exists is kept.",
     );
-    let agent = match asker.choose("agent", "Which coding agent will you use?", AGENTS, Some(0))? {
-        0 => Agent::Claude,
-        1 => Agent::Others,
-        2 => Agent::Both,
-        _ => Agent::None,
+    let agent = Agent::from_choice(asker.choose(
+        "agent",
+        "Which coding agent will you use?",
+        AGENTS,
+        Some(0),
+    )?);
+
+    let folder = plugin_folder(&id);
+    let repository = if is_empty_repository(&repository_root(&folder)) {
+        asker.section(
+            "Repository",
+            "This folder is empty, so wp can set up the repository too: a README that lists the plugins,\n\
+             a .gitignore, a GitHub Actions workflow that checks and tests them on every push, and a\n\
+             git repository when there is none.",
+        );
+        asker.choose(
+            "repository",
+            "Set up the repository too?",
+            REPOSITORY,
+            Some(0),
+        )? == 0
+    } else {
+        false
     };
 
     asker.finish(FLAGS)?;
@@ -90,15 +107,15 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
         license,
         kind,
     };
-    let folder = plugin_folder(&plugin.id);
     if !asker.quiet() {
-        super::summary(&plugin, &folder, agent, detected);
+        super::summary(&plugin, &folder, agent, repository, detected);
     }
     let confirmed = asker.confirm("Create the plugin?")?;
     Ok(confirmed.then_some(Plan {
         plugin,
         folder,
         agent,
+        repository,
     }))
 }
 

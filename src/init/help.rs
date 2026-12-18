@@ -23,7 +23,7 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "License and agent",
+        "License, agent and repository",
         &[
             (
                 "--license MIT|Apache-2.0|SPDX",
@@ -36,6 +36,10 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
             (
                 "--agent claude|agents|both|none",
                 "The agent guide to write (default: claude)",
+            ),
+            (
+                "--repository yes|no",
+                "Also set up the repository: README, .gitignore, workflow and git init. Only for an empty folder (default: yes)",
             ),
         ],
     ),

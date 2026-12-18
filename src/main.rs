@@ -7,6 +7,7 @@ mod dev;
 mod development;
 mod edit;
 mod git;
+mod guide;
 mod init;
 mod plugin;
 mod project;
@@ -31,7 +32,8 @@ fn usage() -> String {
          test [FOLDER]    Run the process of a code plugin against a pretend Winc\n  \
          dev [FOLDER]     Open a separate Winc with the plugin loaded for manual testing\n  \
          release [FOLDER] Raise the version, build archives, commit, tag, push and release\n  \
-         publish [FOLDER] Register the plugin in Winc Registry or update its registration\n\n\
+         publish [FOLDER] Register the plugin in Winc Registry or update its registration\n  \
+         guide            Write or refresh the guide for coding agents at the repository root\n\n\
          {}\n  --json           Print one JSON object instead of text\n  \
          --yes            Answer yes to every confirmation\n  \
          --winc PATH      The Winc program to use\n  \
@@ -63,6 +65,7 @@ fn main() -> ExitCode {
         Some("dev") => dev::run(&args[1..]),
         Some("release") => release::run(&args[1..]),
         Some("publish") => publish::run(&args[1..]),
+        Some("guide") => guide::run(&args[1..]),
         Some(other) => {
             eprintln!("{} unknown command \"{other}\"\n", style::error("error:"));
             eprint!("{}", usage());

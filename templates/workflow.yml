@@ -1,0 +1,54 @@
+name: Plugins
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  plugins:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+@@if python
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+@@end
+@@if node
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+@@end
+@@if deno
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+@@end
+@@if go
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+@@end
+@@if rust
+      - uses: dtolnay/rust-toolchain@stable
+@@end
+@@if zig
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+@@end
+      - name: Install wp
+        run: npm install -g winc-wp
+      - name: Check and test every plugin
+        run: |
+          for plugin in plugins/*/; do
+            wp check --ci "$plugin"
+            wp test --ci "$plugin"
+          done

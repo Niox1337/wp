@@ -83,6 +83,14 @@ pub const AGENTS: Options = &[
     ("none", "None"),
 ];
 
+pub const REPOSITORY: Options = &[
+    (
+        "yes",
+        "Yes: README, .gitignore and a workflow that checks the plugins",
+    ),
+    ("no", "No: only the plugin"),
+];
+
 pub const ADDS: Options = &[
     (
         "command",
@@ -159,6 +167,7 @@ pub const FLAGS: &[&str] = &[
     "patterns",
     "capabilities",
     "documents-languages",
+    "repository",
 ];
 
 pub fn text_problem(text: &str) -> Result<(), String> {

@@ -4,6 +4,7 @@ mod ask;
 mod choices;
 mod help;
 mod questions;
+mod repository;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,11 +15,14 @@ use serde_json::json;
 
 use crate::args::{self, Spec};
 use crate::development::{DOCS, try_steps};
+use crate::git;
+use crate::guide;
 use crate::plugin::{Kind, License, Plugin};
 use crate::project::repository_root;
 use crate::style;
 
-use ask::Asker;
+pub use ask::Asker;
+pub use choices::AGENTS;
 
 const SPEC: Spec = Spec {
     usage: "wp init [--flag VALUE ...]  (wp init --help lists the flags)",
@@ -52,6 +56,7 @@ const SPEC: Spec = Spec {
         ("patterns", true),
         ("capabilities", true),
         ("documents-languages", true),
+        ("repository", true),
     ],
     help: help::text,
 };
@@ -100,7 +105,13 @@ pub fn run(args: &[String]) -> ExitCode {
             .collect();
         println!(
             "{}",
-            json!({ "plugin": plan.plugin.id, "folder": folder, "files": files, "guides": guides })
+            json!({
+                "plugin": plan.plugin.id,
+                "folder": folder,
+                "files": files,
+                "guides": guides,
+                "repository": plan.repository,
+            })
         );
     } else {
         report(&plan, &kept);
@@ -113,30 +124,39 @@ struct Plan {
     plugin: Plugin,
     folder: PathBuf,
     agent: Agent,
+    /// Whether the repository gets its README, `.gitignore` and workflow too.
+    repository: bool,
 }
 
 /// The coding agent the author uses, which decides the guide files wp writes.
 #[derive(Clone, Copy)]
-enum Agent {
+pub enum Agent {
     Claude,
     Others,
     Both,
     None,
 }
 
-/// The guide for coding agents: rules, wp, testing, publishing and the plugin reference.
-const GUIDE: &str = concat!(
-    include_str!("../../templates/agents.md"),
-    include_str!("../../templates/docs.md")
-);
-
 impl Agent {
+    /// The agent at `index` of [`AGENTS`].
+    pub fn from_choice(index: usize) -> Self {
+        match index {
+            0 => Self::Claude,
+            1 => Self::Others,
+            2 => Self::Both,
+            _ => Self::None,
+        }
+    }
+
     /// The guide files and their content.
-    fn files(self) -> Vec<(&'static str, &'static str)> {
+    pub fn files(self) -> Vec<(&'static str, String)> {
         match self {
-            Self::Claude => vec![("CLAUDE.md", GUIDE)],
-            Self::Others => vec![("AGENTS.md", GUIDE)],
-            Self::Both => vec![("AGENTS.md", GUIDE), ("CLAUDE.md", "@AGENTS.md\n")],
+            Self::Claude => vec![("CLAUDE.md", guide::block())],
+            Self::Others => vec![("AGENTS.md", guide::block())],
+            Self::Both => vec![
+                ("AGENTS.md", guide::block()),
+                ("CLAUDE.md", guide::IMPORT.to_owned()),
+            ],
             Self::None => Vec::new(),
         }
     }
@@ -183,7 +203,7 @@ fn folder_problem(folder: &Path) -> Option<String> {
 }
 
 /// Prints what wp is about to write.
-fn summary(plugin: &Plugin, folder: &Path, agent: Agent, detected: bool) {
+fn summary(plugin: &Plugin, folder: &Path, agent: Agent, repository: bool, detected: bool) {
     style::section("Summary", "");
     let row =
         |label: &str, value: &str| println!("  {} {value}", style::dim(&format!("{label:<8}")));
@@ -197,6 +217,9 @@ fn summary(plugin: &Plugin, folder: &Path, agent: Agent, detected: bool) {
         .collect();
     if !guides.is_empty() {
         row("agent", &style::code(&guides.join(", ")));
+    }
+    if repository {
+        row("repo", &style::code(&repository::NAMES.join(", ")));
     }
     let source = if detected {
         "from winc --version"
@@ -227,9 +250,9 @@ fn summary(plugin: &Plugin, folder: &Path, agent: Agent, detected: bool) {
     println!();
 }
 
-/// Writes every file of the plan. Nothing is written when the folder is taken.
-/// Writes every file of the plan and returns the agent guides that were kept because they
-/// already exist.
+/// Writes every file of the plan, and starts the git repository when the plan sets one up and
+/// there is none. Nothing is written when the folder is taken. Returns the agent guides that
+/// were kept because they already exist.
 fn write(plan: &Plan) -> std::io::Result<Vec<PathBuf>> {
     if let Some(problem) = folder_problem(&plan.folder) {
         return Err(std::io::Error::other(problem));
@@ -251,7 +274,39 @@ fn write(plan: &Plan) -> std::io::Result<Vec<PathBuf>> {
             fs::write(path, text)?;
         }
     }
+    if plan.repository {
+        let texts = repository::files(
+            &plan.plugin,
+            &directory(&plan.folder),
+            &directory(&dir_of(&root)),
+        );
+        for (name, text) in repository::NAMES.into_iter().zip(texts) {
+            let path = root.join(name);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(path, text)?;
+        }
+        if git::capture("git", &dir_of(&root), &["rev-parse", "--git-dir"], None).is_err() {
+            git::capture("git", &dir_of(&root), &["init"], None).map_err(std::io::Error::other)?;
+        }
+    }
     Ok(kept)
+}
+
+/// `root` as a folder that commands can run in: the current folder when `root` is empty.
+fn dir_of(root: &Path) -> PathBuf {
+    if root.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        root.to_path_buf()
+    }
+}
+
+/// Whether `root` holds nothing besides a `.git` entry.
+fn is_empty_repository(root: &Path) -> bool {
+    fs::read_dir(dir_of(root))
+        .is_ok_and(|entries| entries.flatten().all(|entry| entry.file_name() == ".git"))
 }
 
 /// Prints the files written and the steps to try the plugin.
@@ -280,6 +335,15 @@ fn report(plan: &Plan, kept: &[PathBuf]) {
                 "  {} {}",
                 style::ok("+"),
                 style::code(&path.display().to_string())
+            );
+        }
+    }
+    if plan.repository {
+        for name in repository::NAMES {
+            println!(
+                "  {} {}",
+                style::ok("+"),
+                style::code(&root.join(name).display().to_string())
             );
         }
     }
