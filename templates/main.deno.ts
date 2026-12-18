@@ -8,6 +8,7 @@
 // Deno runs this file with `deno run`. Reading standard input and writing standard output
 // need no permission flags.
 
+// deno-lint-ignore no-explicit-any
 type Json = Record<string, any>;
 
 const NAME: string = {{name}};
@@ -31,7 +32,9 @@ const decoder = new TextDecoder();
 
 function write(message: Json): void {
   const body = encoder.encode(JSON.stringify({ jsonrpc: "2.0", ...message }));
-  Deno.stdout.writeSync(encoder.encode(`Content-Length: ${body.length}\r\n\r\n`));
+  Deno.stdout.writeSync(
+    encoder.encode(`Content-Length: ${body.length}\r\n\r\n`),
+  );
   Deno.stdout.writeSync(body);
 }
 @@if page|action
@@ -56,19 +59,35 @@ function render(tab: number): void {
   const page = pages.get(tab)!;
   const nodes: Json[] = [{ type: "heading", text: NAME }];
 @@if viewer
-  nodes.push({ type: "text", muted: true, text: page.path || "A file on a remote host" });
-  nodes.push({ type: "code", text: (page.text ?? "Reading the file...").slice(0, 2000) });
+  nodes.push({
+    type: "text",
+    muted: true,
+    text: page.path || "A file on a remote host",
+  });
+  nodes.push({
+    type: "code",
+    text: (page.text ?? "Reading the file...").slice(0, 2000),
+  });
 @@end
 @@if preview
   const source = documents.get(page.preview.document);
   if (source) {
-    nodes.push({ type: "text", text: `Previewing revision ${source.revision} of ${source.name}.` });
+    nodes.push({
+      type: "text",
+      text: `Previewing revision ${source.revision} of ${source.name}.`,
+    });
   }
 @@end
 @@if documents
-  nodes.push({ type: "text", text: `Open documents followed: ${documents.size}.` });
+  nodes.push({
+    type: "text",
+    text: `Open documents followed: ${documents.size}.`,
+  });
 @@end
-  nodes.push({ type: "text", text: `Clicks: ${clicks}. Edit main.ts to change this page.` });
+  nodes.push({
+    type: "text",
+    text: `Clicks: ${clicks}. Edit main.ts to change this page.`,
+  });
   nodes.push({ type: "button", id: "click", text: "Click me", primary: true });
   notify("winc/render", { page: page.page, tab, nodes });
 }
@@ -107,8 +126,13 @@ function handle(message: Json): void {
     case "winc/pageOpened": {
       pages.set(params.tab, params);
 @@if viewer
-      const where = params.path ? { path: params.path } : { remote: params.remote };
-      pending.set(request("winc/readFile", { ...where, tab: params.tab }), params.tab);
+      const where = params.path
+        ? { path: params.path }
+        : { remote: params.remote };
+      pending.set(
+        request("winc/readFile", { ...where, tab: params.tab }),
+        params.tab,
+      );
 @@end
       render(params.tab);
       break;
@@ -125,12 +149,17 @@ function handle(message: Json): void {
 @@end
 @@if action
     case "winc/action":
-      notify("winc/notify", { message: `Received the action ${params.action}.` });
+      notify("winc/notify", {
+        message: `Received the action ${params.action}.`,
+      });
       break;
 @@end
 @@if documents
     case "winc/documentOpened":
-      documents.set(params.document, { name: params.name, revision: params.revision });
+      documents.set(params.document, {
+        name: params.name,
+        revision: params.revision,
+      });
       console.error(`Following ${params.name} (${params.language})`);
 @@if page
       renderAll();
@@ -153,14 +182,21 @@ function handle(message: Json): void {
 @@end
 @@if completion
     case "winc/completion": {
-      const item = { label: "hello", detail: NAME, documentation: "A completion from main.ts." };
+      const item = {
+        label: "hello",
+        detail: NAME,
+        documentation: "A completion from main.ts.",
+      };
       write({ id: message.id, result: { items: [item] } });
       break;
     }
 @@end
     default:
       if ("id" in message) {
-        write({ id: message.id, error: { code: -32601, message: `${method} is not handled` } });
+        write({
+          id: message.id,
+          error: { code: -32601, message: `${method} is not handled` },
+        });
       }
   }
 }
@@ -168,7 +204,10 @@ function handle(message: Json): void {
 // Returns the offset of the blank line that ends the header, or -1 when it has not arrived.
 function headerEnd(bytes: Uint8Array): number {
   for (let at = 0; at + 3 < bytes.length; at++) {
-    if (bytes[at] === 13 && bytes[at + 1] === 10 && bytes[at + 2] === 13 && bytes[at + 3] === 10) {
+    if (
+      bytes[at] === 13 && bytes[at + 1] === 10 && bytes[at + 2] === 13 &&
+      bytes[at + 3] === 10
+    ) {
       return at;
     }
   }
@@ -187,7 +226,9 @@ for await (const chunk of Deno.stdin.readable) {
     if (end < 0) {
       break;
     }
-    const match = /content-length:\s*(\d+)/i.exec(decoder.decode(buffer.subarray(0, end)));
+    const match = /content-length:\s*(\d+)/i.exec(
+      decoder.decode(buffer.subarray(0, end)),
+    );
     const length = match ? Number(match[1]) : 0;
     if (buffer.length < end + 4 + length) {
       break;

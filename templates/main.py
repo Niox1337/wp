@@ -70,18 +70,35 @@ def render(tab):
     page = pages[tab]
     nodes = [{"type": "heading", "text": NAME}]
 @@if viewer
-    nodes.append({"type": "text", "muted": True, "text": page.get("path") or "A file on a remote host"})
-    nodes.append({"type": "code", "text": page.get("text", "Reading the file...")[:2000]})
+    nodes.append(
+        {
+            "type": "text",
+            "muted": True,
+            "text": page.get("path") or "A file on a remote host",
+        }
+    )
+    nodes.append(
+        {"type": "code", "text": page.get("text", "Reading the file...")[:2000]}
+    )
 @@end
 @@if preview
     source = documents.get(page["preview"]["document"])
     if source:
-        nodes.append({"type": "text", "text": f"Previewing revision {source['revision']} of {source['name']}."})
+        nodes.append(
+            {
+                "type": "text",
+                "text": f"Previewing revision {source['revision']} of {source['name']}.",
+            }
+        )
 @@end
 @@if documents
-    nodes.append({"type": "text", "text": f"Open documents followed: {len(documents)}."})
+    nodes.append(
+        {"type": "text", "text": f"Open documents followed: {len(documents)}."}
+    )
 @@end
-    nodes.append({"type": "text", "text": f"Clicks: {clicks}. Edit main.py to change this page."})
+    nodes.append(
+        {"type": "text", "text": f"Clicks: {clicks}. Edit main.py to change this page."}
+    )
     nodes.append({"type": "button", "id": "click", "text": "Click me", "primary": True})
     notify("winc/render", {"page": page["page"], "tab": tab, "nodes": nodes})
 
@@ -105,20 +122,29 @@ def handle(message):
         if tab in pages:
             error = message.get("error")
             result = message.get("result") or {}
-            pages[tab]["text"] = error["message"] if error else result.get("text", "The file is not UTF-8 text.")
+            pages[tab]["text"] = (
+                error["message"]
+                if error
+                else result.get("text", "The file is not UTF-8 text.")
+            )
             render(tab)
 @@end
         return
     if method == "winc/exit":
         sys.exit(0)
     elif method == "winc/initialize":
-        print(f"{NAME} started, locale {params.get('locale')}", file=sys.stderr, flush=True)
+        print(
+            f"{NAME} started, locale {params.get('locale')}",
+            file=sys.stderr,
+            flush=True,
+        )
 @@if page
     elif method == "winc/pageOpened":
         pages[params["tab"]] = params
 @@if viewer
         where = {key: params[key] for key in ("path", "remote") if params.get(key)}
-        pending[request("winc/readFile", {**where, "tab": params["tab"]})] = params["tab"]
+        read = request("winc/readFile", {**where, "tab": params["tab"]})
+        pending[read] = params["tab"]
 @@end
         render(params["tab"])
     elif method == "winc/pageClosed":
@@ -129,12 +155,21 @@ def handle(message):
 @@end
 @@if action
     elif method == "winc/action":
-        notify("winc/notify", {"message": f"Received the action {params.get('action')}."})
+        notify(
+            "winc/notify", {"message": f"Received the action {params.get('action')}."}
+        )
 @@end
 @@if documents
     elif method == "winc/documentOpened":
-        documents[params["document"]] = {"name": params["name"], "revision": params["revision"]}
-        print(f"Following {params['name']} ({params['language']})", file=sys.stderr, flush=True)
+        documents[params["document"]] = {
+            "name": params["name"],
+            "revision": params["revision"],
+        }
+        print(
+            f"Following {params['name']} ({params['language']})",
+            file=sys.stderr,
+            flush=True,
+        )
 @@if page
         render_all()
 @@end
@@ -152,11 +187,20 @@ def handle(message):
 @@end
 @@if completion
     elif method == "winc/completion":
-        item = {"label": "hello", "detail": NAME, "documentation": "A completion from main.py."}
+        item = {
+            "label": "hello",
+            "detail": NAME,
+            "documentation": "A completion from main.py.",
+        }
         write({"id": message["id"], "result": {"items": [item]}})
 @@end
     elif "id" in message:
-        write({"id": message["id"], "error": {"code": -32601, "message": f"{method} is not handled"}})
+        write(
+            {
+                "id": message["id"],
+                "error": {"code": -32601, "message": f"{method} is not handled"},
+            }
+        )
 
 
 def main():

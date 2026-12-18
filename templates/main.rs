@@ -52,6 +52,7 @@ fn notify(method: &str, params: Value) {
 @@end
 
 #[derive(Default)]
+@@if page|documents
 struct Plugin {
 @@if page
     /// Open page instances by tab number, with the parameters of `winc/pageOpened`.
@@ -70,6 +71,12 @@ struct Plugin {
     next_id: u64,
 @@end
 }
+@@end
+@@if !page
+@@if !documents
+struct Plugin {}
+@@end
+@@end
 
 impl Plugin {
 @@if viewer
@@ -90,7 +97,10 @@ impl Plugin {
         let mut nodes = vec![json!({ "type": "heading", "text": NAME })];
 @@if viewer
         let path = page["path"].as_str().unwrap_or("A file on a remote host");
-        let text = self.texts.get(&tab).map_or("Reading the file...", String::as_str);
+        let text = self
+            .texts
+            .get(&tab)
+            .map_or("Reading the file...", String::as_str);
         nodes.push(json!({ "type": "text", "muted": true, "text": path }));
         let text: String = text.chars().take(2000).collect();
         nodes.push(json!({ "type": "code", "text": text }));
@@ -106,10 +116,16 @@ impl Plugin {
         let text = format!("Open documents followed: {}.", self.documents.len());
         nodes.push(json!({ "type": "text", "text": text }));
 @@end
-        let text = format!("Clicks: {}. Edit src/main.rs to change this page.", self.clicks);
+        let text = format!(
+            "Clicks: {}. Edit src/main.rs to change this page.",
+            self.clicks
+        );
         nodes.push(json!({ "type": "text", "text": text }));
         nodes.push(json!({ "type": "button", "id": "click", "text": "Click me", "primary": true }));
-        notify("winc/render", json!({ "page": page["page"], "tab": tab, "nodes": nodes }));
+        notify(
+            "winc/render",
+            json!({ "page": page["page"], "tab": tab, "nodes": nodes }),
+        );
     }
 
     fn render_all(&self) {
@@ -125,7 +141,9 @@ impl Plugin {
         let Some(method) = message["method"].as_str() else {
             // An answer to a request this process sent.
 @@if viewer
-            let tab = message["id"].as_u64().and_then(|id| self.pending.remove(&id));
+            let tab = message["id"]
+                .as_u64()
+                .and_then(|id| self.pending.remove(&id));
             if let Some(tab) = tab.filter(|tab| self.pages.contains_key(tab)) {
                 let text = match message["error"]["message"].as_str() {
                     Some(error) => error,
@@ -226,7 +244,8 @@ impl Plugin {
 @@end
             _ => {
                 if let Some(id) = message.get("id") {
-                    let error = json!({ "code": -32601, "message": format!("{method} is not handled") });
+                    let error =
+                        json!({ "code": -32601, "message": format!("{method} is not handled") });
                     write(json!({ "id": id, "error": error }));
                 }
             }
