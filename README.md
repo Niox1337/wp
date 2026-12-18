@@ -17,7 +17,7 @@ well, as do the archives on the GitHub releases page.
 
 | Command | What it does |
 | ------- | ------------ |
-| `wp init [FOLDER]` | Asks about a new plugin step by step and writes its folder |
+| `wp init` | Asks about a new plugin step by step and writes it into `plugins/` |
 | `wp build [FOLDER]` | Builds a compiled process into `.winc-bin/` |
 | `wp check [FOLDER]` | Reports problems before the plugin is loaded or published |
 | `wp test [FOLDER]` | Runs the process against a pretend Winc and measures it |
@@ -33,10 +33,11 @@ with its default, and `--winc PATH` to pick the Winc program, which is otherwise
 ## wp init
 
 ```bash
-wp init [FOLDER]
+wp init
 ```
 
-The wizard starts with the kind of plugin and follows the branches:
+Run it in the repository that holds your plugins. The wizard asks for the name and the id of the plugin,
+then for its kind, and follows the branches:
 
 - **Declarative** plugins are a manifest only. Pick any of a command that runs a program (with a
   toolbar, tab bar or status bar button and a shortcut), snippets, a formatter, a language server and
@@ -46,9 +47,9 @@ The wizard starts with the kind of plugin and follows the branches:
   tab, the sidebar, the bottom panel, a live preview, a file viewer or no page), then the capabilities:
   an action shortcut, following open documents, completion, and the `file` and `edit` permissions.
 
-It then asks for a license and the folder, which defaults to `plugins/<name>`, the layout
-[Winc Registry](https://github.com/DEEIX-AI/winc-registry) expects. wp writes a folder that Winc loads as
-it is and that the registry accepts:
+It then asks for a license. The plugin goes into `plugins/<name>` in the current folder, where `<name>` is
+the last part of the id. That is the layout [Winc Registry](https://github.com/DEEIX-AI/winc-registry)
+expects. wp writes a folder that Winc loads as it is and that the registry accepts:
 
 | File | Purpose |
 | ---- | ------- |

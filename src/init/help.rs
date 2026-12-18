@@ -8,18 +8,17 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
         "Plugin",
         &[
             ("--kind declarative|code", "The kind of plugin"),
-            ("--id ID", "The plugin id, such as acme.word-count"),
+            (
+                "--id ID",
+                "The plugin id, such as acme.word-count (default: the git user name and the plugin name)",
+            ),
             (
                 "--name TEXT",
-                "The display name (default: made from the id)",
+                "The display name (default: made from --id when it is given)",
             ),
             (
                 "--description TEXT",
                 "The one-line description (default: none)",
-            ),
-            (
-                "--folder FOLDER",
-                "Where to write the plugin, as the positional does",
             ),
         ],
     ),
@@ -138,7 +137,8 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
 
 pub fn text() -> String {
     let mut text = format!(
-        "{} ask about a new plugin step by step and write its folder\n\n{}\n  wp init [FOLDER] [OPTIONS]\n\n\
+        "{} ask about a new plugin step by step and write it\n\n{}\n  wp init [OPTIONS]\n\n\
+         The plugin goes into plugins/<last part of the id> in the current folder.\n\n\
          Every question has a flag, and a question whose flag is given is not asked. Without a\n\
          terminal, or with --yes, a question without a flag takes its default, or fails naming the\n\
          flag when it has none. A flag that the other answers make useless is an error.\n",

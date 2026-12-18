@@ -1,12 +1,10 @@
 //! The choices behind the questions of `wp init`: the options of each list, the flag names and
 //! the checks of typed answers.
 
-use std::path::Path;
-
 use crate::plugin::{Runtime, plain_program, registry_id, valid_id};
 
 use super::ask::Options;
-use super::folder_problem;
+use super::{folder_problem, plugin_folder};
 
 pub const KINDS: Options = &[
     (
@@ -140,7 +138,6 @@ pub const FLAGS: &[&str] = &[
     "license",
     "holder",
     "agent",
-    "folder",
     "add",
     "program",
     "args",
@@ -191,6 +188,12 @@ pub fn plugin_id(id: &str) -> Result<(), String> {
     }
 }
 
+/// Checks an id and that its folder is free.
+pub fn new_plugin_id(id: &str) -> Result<(), String> {
+    plugin_id(id)?;
+    folder_problem(&plugin_folder(id)).map_or(Ok(()), Err)
+}
+
 pub fn display_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.chars().any(char::is_control) {
         Err("The name needs text and no control characters.".to_owned())
@@ -237,10 +240,6 @@ pub fn shortcut_keys(key: &str) -> Result<(), String> {
     } else {
         Ok(())
     }
-}
-
-pub fn folder_check(path: &str) -> Result<(), String> {
-    folder_problem(Path::new(path)).map_or(Ok(()), Err)
 }
 
 pub fn extension(text: &str) -> bool {

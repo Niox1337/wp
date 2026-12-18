@@ -21,8 +21,8 @@ use crate::style;
 use ask::Asker;
 
 const SPEC: Spec = Spec {
-    usage: "wp init [FOLDER] [--flag VALUE ...]  (wp init --help lists the flags)",
-    positionals: 1,
+    usage: "wp init [--flag VALUE ...]  (wp init --help lists the flags)",
+    positionals: 0,
     flags: &[
         ("kind", true),
         ("id", true),
@@ -31,7 +31,6 @@ const SPEC: Spec = Spec {
         ("license", true),
         ("holder", true),
         ("agent", true),
-        ("folder", true),
         ("add", true),
         ("program", true),
         ("args", true),
@@ -67,9 +66,6 @@ pub fn run(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     let json = args.flag("json");
-    let folder = (args.positionals.first().map(String::as_str))
-        .or(args.value("folder"))
-        .map(PathBuf::from);
     let mut asker = Asker::new(&args);
     if asker.interactive() {
         inquire::set_global_render_config(style::theme());
@@ -77,7 +73,7 @@ pub fn run(args: &[String]) -> ExitCode {
             banner();
         }
     }
-    let plan = match questions::ask(&mut asker, folder, args.winc().as_deref()) {
+    let plan = match questions::ask(&mut asker, args.winc().as_deref()) {
         Ok(Some(plan)) => plan,
         Ok(None) | Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => {
             if json {
@@ -166,11 +162,19 @@ fn banner() {
     );
 }
 
+/// The folder of a new plugin: `plugins/<last part of the id>` in the current folder, or in its
+/// parent when the current folder is itself named `plugins`.
+fn plugin_folder(id: &str) -> PathBuf {
+    let last = id.rsplit('.').next().unwrap_or(id);
+    let inside = std::env::current_dir()
+        .ok()
+        .is_some_and(|dir| dir.file_name().is_some_and(|name| name == "plugins"));
+    let root = if inside { "../" } else { "" };
+    PathBuf::from(format!("{root}plugins/{last}"))
+}
+
 /// Why `folder` cannot take a new plugin, or `None` when it can.
 fn folder_problem(folder: &Path) -> Option<String> {
-    if folder.as_os_str().is_empty() {
-        return Some("Enter a folder.".to_owned());
-    }
     match fs::read_dir(folder) {
         Ok(mut entries) => entries
             .next()

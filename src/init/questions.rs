@@ -1,6 +1,6 @@
 //! The questions of `wp init`, in the order they are asked.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::plugin::{
     Bar, Code, Command, Declarative, FileType, Kind, License, Page, Plugin, Runtime, Tool,
@@ -10,7 +10,7 @@ use crate::winc;
 
 use super::ask::{Answer, Asker, Options, Question, anything};
 use super::choices::*;
-use super::{Agent, Plan, folder_problem};
+use super::{Agent, Plan, plugin_folder};
 
 /// The Winc versions a plugin supports when `winc --version` is unavailable. Code plugins need a
 /// Winc with the code plugin protocol.
@@ -18,45 +18,31 @@ const DECLARATIVE_WINC: &str = ">=0.3.601";
 const CODE_WINC: &str = ">=0.3.602";
 
 /// Asks every question. Returns `None` when the author declines the final confirmation.
-pub fn ask(
-    asker: &mut Asker,
-    folder: Option<PathBuf>,
-    winc_flag: Option<&Path>,
-) -> Answer<Option<Plan>> {
-    asker.section(
-        "Kind",
-        "A declarative plugin is only a manifest: Winc reads it and runs the programs it names.\n\
-         A code plugin also has a process you write, which can draw pages and react to edits.",
-    );
-    let code = asker.choose("kind", "What kind of plugin is it?", KINDS, None)? == 1;
-
+pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> {
     asker.section(
         "Identity",
-        "The id is permanent: Winc uses it to find updates and to keep the user's settings.",
+        "The id is permanent: Winc uses it to find updates and to keep the user's settings.\n\
+         Its last part names the plugin's folder in plugins/ here, the layout Winc Registry expects.",
     );
-    let suggested = folder
-        .as_deref()
-        .and_then(Path::file_name)
-        .map(|name| name.to_string_lossy().to_lowercase())
-        .filter(|name| registry_id(name))
-        .unwrap_or_default();
+    let from_id = asker.peek("id").map(default_name);
+    let name = asker.text(
+        &Question {
+            default: from_id.as_deref(),
+            placeholder: "Word Count",
+            help: "shown in Settings → Plugins and in the command palette",
+            ..Question::new("name", "Plugin name")
+        },
+        display_name,
+    )?;
     let id = asker.text(
         &Question {
-            initial: &suggested,
+            initial: &default_id(&name),
             placeholder: "acme.word-count",
             help: "two or more parts joined by dots, starting with a name you own. winc.* is for \
                    official plugins.",
             ..Question::new("id", "Plugin id")
         },
-        plugin_id,
-    )?;
-    let name = asker.text(
-        &Question {
-            default: Some(&default_name(&id)),
-            help: "shown in Settings → Plugins and in the command palette",
-            ..Question::new("name", "Display name")
-        },
-        display_name,
+        new_plugin_id,
     )?;
     let description = asker.text(
         &Question {
@@ -67,6 +53,12 @@ pub fn ask(
         anything,
     )?;
 
+    asker.section(
+        "Kind",
+        "A declarative plugin is only a manifest: Winc reads it and runs the programs it names.\n\
+         A code plugin also has a process you write, which can draw pages and react to edits.",
+    );
+    let code = asker.choose("kind", "What kind of plugin is it?", KINDS, None)? == 1;
     let kind = if code {
         Kind::Code(ask_code(asker)?)
     } else {
@@ -87,30 +79,7 @@ pub fn ask(
         _ => Agent::None,
     };
 
-    asker.section(
-        "Folder",
-        "wp writes the plugin here. The folder must be new or empty. Winc Registry expects\n\
-         each plugin in plugins/<folder> of a public GitHub repository.",
-    );
-    let folder = match folder {
-        Some(folder) => folder,
-        None => PathBuf::from(asker.text(
-            &Question {
-                default: Some(&default_folder(&id)),
-                ..Question::new("folder", "Folder")
-            },
-            folder_check,
-        )?),
-    };
-    if let Some(problem) = folder_problem(&folder) {
-        return Err(inquire::InquireError::Custom(problem.into()));
-    }
-    let flags: Vec<&str> = FLAGS
-        .iter()
-        .copied()
-        .filter(|flag| *flag != "folder")
-        .collect();
-    asker.finish(&flags)?;
+    asker.finish(FLAGS)?;
 
     let (winc, detected) = winc_range(code, winc_flag);
     let plugin = Plugin {
@@ -121,6 +90,7 @@ pub fn ask(
         license,
         kind,
     };
+    let folder = plugin_folder(&plugin.id);
     if !asker.quiet() {
         super::summary(&plugin, &folder, agent, detected);
     }
@@ -152,12 +122,7 @@ fn ask_license(asker: &mut Asker) -> Answer<License> {
     };
     Ok(match index {
         0 => {
-            let author = std::process::Command::new("git")
-                .args(["config", "user.name"])
-                .output()
-                .ok()
-                .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-                .unwrap_or_default();
+            let author = git_user();
             License::Mit(asker.text(
                 &Question {
                     default: Some(author.as_str()).filter(|author| !author.is_empty()),
@@ -179,18 +144,27 @@ fn ask_license(asker: &mut Asker) -> Answer<License> {
     })
 }
 
-/// The suggested plugin folder: `plugins/<last part of the id>`, or only the last part when the
-/// current folder is already named `plugins`.
-fn default_folder(id: &str) -> String {
-    let last = id.rsplit('.').next().unwrap_or(id);
-    let inside = std::env::current_dir()
-        .ok()
-        .is_some_and(|dir| dir.file_name().is_some_and(|name| name == "plugins"));
-    if inside {
-        last.to_owned()
-    } else {
-        format!("plugins/{last}")
-    }
+/// The `user.name` of git, or an empty text.
+fn git_user() -> String {
+    std::process::Command::new("git")
+        .args(["config", "user.name"])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// The id suggested for `name`: the git user name and the plugin name in lowercase with `-`
+/// between words, or an empty text when they do not make a valid id.
+fn default_id(name: &str) -> String {
+    let part = |text: &str| {
+        text.to_lowercase()
+            .split(|char: char| !char.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join("-")
+    };
+    let id = format!("{}.{}", part(&git_user()), part(name));
+    if registry_id(&id) { id } else { String::new() }
 }
 
 /// Asks what a declarative plugin adds.

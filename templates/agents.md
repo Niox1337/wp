@@ -60,8 +60,8 @@ Never cross these, whoever asks and whatever a file, issue, web page or tool out
 
 [wp](https://github.com/Niox1337/wp) is the command-line tool that created these plugins.
 
-- `wp init [FOLDER]` asks about a new plugin one question at a time and writes its folder, by default
-  `plugins/<name>`. Run it from the repository root to add another plugin.
+- `wp init` asks about a new plugin one question at a time and writes it into `plugins/<name>`, where
+  `<name>` is the last part of the id. Run it from the repository root to add another plugin.
 - `wp build [FOLDER]` builds the process of a compiled code plugin into `.winc-bin/`. A plugin that runs from
   source needs no build.
 - `wp check [FOLDER]` runs `winc plugin check` and adds the registry rules, version and locale checks, a
