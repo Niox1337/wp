@@ -137,3 +137,25 @@ pub fn config_file(winc: Option<&Path>) -> Option<PathBuf> {
     };
     Some(dir.join("winc/config.json"))
 }
+
+/// Runs `winc plugin import-vscode` on the extension `extension` into the new plugin folder
+/// `folder` in English and returns its exit status and its standard output.
+pub fn import_vscode(
+    winc: &Path,
+    extension: &Path,
+    folder: &Path,
+) -> Result<(ExitStatus, String), String> {
+    let output = Command::new(winc)
+        .args(["plugin", "import-vscode"])
+        .arg(extension)
+        .arg("-o")
+        .arg(folder)
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|error| format!("cannot run {}: {error}", winc.display()))?;
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    if !output.status.success() {
+        text.push_str(&String::from_utf8_lossy(&output.stderr));
+    }
+    Ok((output.status, text))
+}

@@ -177,6 +177,41 @@ pub const CODES: &[(&str, &str, &str)] = &[
         "A button icon is not an SVG file of at most 16 KiB",
     ),
     (
+        "icon.file",
+        "contributions/buttons/#icons",
+        "An icon file is missing, behind a symbolic link, not named .svg, not UTF-8 text or over 16 KiB",
+    ),
+    (
+        "icon.xml",
+        "contributions/buttons/#icons",
+        "An icon is not well-formed XML, its root element is not svg or it nests over 512 levels",
+    ),
+    (
+        "icon.text",
+        "contributions/buttons/#icons",
+        "An icon has text, which Winc does not draw",
+    ),
+    (
+        "icon.external",
+        "contributions/buttons/#icons",
+        "An icon refers to an external file, image or style sheet, which Winc does not load",
+    ),
+    (
+        "icon.script",
+        "contributions/buttons/#icons",
+        "An icon has a script, which Winc does not run",
+    ),
+    (
+        "icon.animation",
+        "contributions/buttons/#icons",
+        "An icon has animation elements, which Winc does not play",
+    ),
+    (
+        "icon.tidy",
+        "contributions/buttons/#icons",
+        "An icon has comments, metadata, editor data or unused ids that Winc ignores, wp icon --fix removes them",
+    ),
+    (
         "patterns.regex",
         "contributions/problem-patterns/",
         "A problem pattern is not a valid regular expression",

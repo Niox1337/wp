@@ -418,7 +418,7 @@ fn counted(count: usize, noun: &str) -> String {
     format!("{} {noun}{plural}", style::accent(&count.to_string()))
 }
 
-fn finding_json(finding: &Finding) -> Value {
+pub fn finding_json(finding: &Finding) -> Value {
     let mut value = json!({
         "level": finding.level.name(),
         "code": finding.code,

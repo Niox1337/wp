@@ -139,7 +139,7 @@ fn files(plugin: &Plugin) -> Vec<(String, String)> {
 }
 
 /// How to share the plugin: Winc Registry, then a ZIP.
-fn publish(plugin: &Plugin, directory: &str) -> String {
+pub fn publish(plugin: &Plugin, directory: &str) -> String {
     let mut text = String::from(
         "Winc Registry lists plugins for everyone to install from Winc. It installs this folder \
          as it is.\n\n",

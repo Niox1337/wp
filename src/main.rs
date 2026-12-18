@@ -13,6 +13,8 @@ mod edit;
 mod explain;
 mod git;
 mod guide;
+mod icon;
+mod import;
 mod init;
 mod lang;
 mod link;
@@ -27,6 +29,7 @@ mod steps;
 mod style;
 mod template;
 mod test;
+mod theme;
 mod upgrade;
 mod version;
 mod winc;
@@ -145,6 +148,36 @@ fn commands() -> Vec<Command> {
             ),
             &locale::SPEC,
             locale::run,
+        ),
+        command(
+            "import",
+            "EXTENSION",
+            t!(
+                "Turn a VS Code extension folder into a plugin the registry accepts",
+                "把 VS Code 扩展目录转换成符合登记要求的插件"
+            ),
+            &import::SPEC,
+            import::run,
+        ),
+        command(
+            "icon",
+            "[FOLDER]",
+            t!(
+                "Check the SVG icons of a plugin and tidy the files that need safe changes",
+                "检查插件的 SVG 图标，并清理可以安全去掉的内容"
+            ),
+            &icon::SPEC,
+            icon::run,
+        ),
+        command(
+            "theme",
+            "NAME",
+            t!(
+                "Start a color theme for a plugin from a built-in theme of Winc",
+                "从 Winc 的内置主题开始为插件创建颜色主题"
+            ),
+            &theme::SPEC,
+            theme::run,
         ),
         command(
             "explain",
@@ -306,11 +339,13 @@ fn main() -> ExitCode {
             Some(command) => (command.run)(&args[1..]),
             None => {
                 eprintln!(
-                    "{} {}\n",
+                    "{} {}",
                     style::error(t!("error:", "错误：")),
-                    tf!("unknown command \"{name}\"", "未知命令 \"{name}\"")
+                    tf!(
+                        "unknown command \"{name}\", run wp --help for the list",
+                        "未知命令 \"{name}\"，运行 wp --help 查看列表"
+                    )
                 );
-                eprint!("{}", usage());
                 ExitCode::from(2)
             }
         },

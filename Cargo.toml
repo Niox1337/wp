@@ -11,6 +11,7 @@ publish = false
 fancy-regex = { version = "0.19.2", default-features = false, features = ["std", "perf", "variable-lookbehinds"] }
 inquire = "0.9"
 regex = "1"
+roxmltree = "0.20"
 semver = "1.0.28"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11.3"

@@ -58,6 +58,14 @@ pub struct Asker<'a> {
     used: Vec<&'static str>,
 }
 
+/// The text of a failed question: the message of a custom error as it is.
+pub fn failure(error: InquireError) -> String {
+    match error {
+        InquireError::Custom(error) => error.to_string(),
+        error => error.to_string(),
+    }
+}
+
 fn error(message: String) -> InquireError {
     InquireError::Custom(message.into())
 }

@@ -24,7 +24,7 @@ use crate::plugin::{Kind, License, Plugin};
 use crate::project::repository_root;
 use crate::style;
 
-pub use ask::Asker;
+pub use ask::{Asker, Question, failure};
 pub use choices::AGENTS;
 
 pub const SPEC: Spec = Spec {
@@ -188,7 +188,7 @@ fn banner() {
 
 /// The folder of a new plugin: `plugins/<last part of the id>` in the current folder, or in its
 /// parent when the current folder is itself named `plugins`.
-fn plugin_folder(id: &str) -> PathBuf {
+pub fn plugin_folder(id: &str) -> PathBuf {
     let last = id.rsplit('.').next().unwrap_or(id);
     let inside = std::env::current_dir()
         .ok()
@@ -204,7 +204,7 @@ fn root_dir() -> PathBuf {
 }
 
 /// Why `folder` cannot take a new plugin, or `None` when it can.
-fn folder_problem(folder: &Path) -> Option<String> {
+pub fn folder_problem(folder: &Path) -> Option<String> {
     match fs::read_dir(folder) {
         Ok(mut entries) => entries
             .next()
