@@ -5,6 +5,7 @@ use std::path::Path;
 
 use inquire::InquireError;
 
+use crate::git;
 use crate::lang::t;
 use crate::plugin::{
     Bar, CODE_WINC, Code, Command, Declarative, FileType, Kind, License, Page, Plugin, Runtime,
@@ -12,166 +13,95 @@ use crate::plugin::{
 };
 use crate::winc;
 
-use super::ask::{Answer, Asker, Options, Question, anything};
+use super::ask::{Answer, Asker, Mode, Options, Question, anything};
 use super::choices::*;
 use super::official::{self, HOLDER};
 use super::{Agent, Plan, is_empty_repository, plugin_folder, root_dir};
-use crate::git;
-use crate::project::repository_root;
 
 /// The Winc versions a declarative plugin supports when `winc --version` is unavailable.
 const DECLARATIVE_WINC: &str = ">=0.3.601";
 
-/// Asks every question. Returns `None` when the author declines the final confirmation.
+/// Asks for the plugin and reviews the plan before writing any files.
 pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> {
-    let official = git::official(&root_dir());
-    asker.section(
-        t!("Identity", "身份"),
-        t!(
-            "The id is permanent: Winc uses it to find updates and to keep the user's settings.\n\
-             Its last part names the plugin's folder in plugins/ here, the layout Winc Registry expects.",
-            "ID 是永久的：Winc 用它查找更新，并保存用户的设置。\n\
-             它的最后一段就是 plugins/ 下插件目录的名字，这是 Winc Registry 要求的布局。"
-        ),
-    );
-    let from_id = asker.peek("id").map(default_name);
-    let name = asker.text(
-        &Question {
-            default: from_id.as_deref(),
-            placeholder: "Word Count",
-            help: t!(
-                "shown in Settings → Plugins and in the command palette",
-                "显示在设置 → 插件和命令面板中"
-            ),
-            ..Question::new("name", t!("Plugin name", "插件名称"))
-        },
-        display_name,
-    )?;
-    let id = if official {
-        let folder = asker.text(
-            &Question {
-                initial: &slug(&name),
-                placeholder: "word-count",
-                help: t!(
-                    "the folder in plugins/. The id is winc. and the folder name.",
-                    "plugins/ 下的目录。ID 是 winc. 加上目录名。"
-                ),
-                ..Question::new("folder", t!("Plugin folder", "插件目录"))
-            },
-            new_folder,
-        )?;
-        format!("winc.{folder}")
-    } else {
-        asker.text(
-            &Question {
-                initial: &default_id(&name),
-                placeholder: "acme.word-count",
-                help: t!(
-                    "two or more parts joined by dots, starting with a name you own. winc.* is for \
-                     official plugins.",
-                    "由点连接的两段或更多段，以你拥有的名称开头。winc.* 留给官方插件。"
-                ),
-                ..Question::new("id", t!("Plugin id", "插件 ID"))
-            },
-            new_plugin_id,
-        )?
-    };
-    let description = asker.text(
-        &Question {
-            default: Some(""),
-            help: t!(
-                "what the plugin does, shown to users before they turn it on. Optional.",
-                "插件的功能，会在用户启用前展示。可不填。"
-            ),
-            ..Question::new("description", t!("One-line description", "一句话描述"))
-        },
-        anything,
-    )?;
-
-    let code = if official {
-        false
-    } else {
-        asker.section(
-            t!("Kind", "类型"),
-            t!(
-                "A declarative plugin is only a manifest: Winc reads it and runs the programs it names.\n\
-                 A code plugin also has a process you write, which can draw pages and react to edits.",
-                "声明式插件只有一份清单：Winc 读取它，并运行其中指定的程序。\n\
-                 代码插件还有一个由你编写的进程，可以绘制页面并响应编辑。"
-            ),
-        );
-        asker.choose(
+    let root = root_dir();
+    let official = git::official(&root);
+    let start = if asker.interactive()
+        && ["kind", "add", "page", "capabilities"]
+            .iter()
+            .all(|flag| asker.peek(flag).is_none())
+    {
+        let options = if official {
+            &START[..=ADDS.len()]
+        } else {
+            START
+        };
+        let choice = asker.select(
             "kind",
-            t!("What kind of plugin is it?", "这是哪种插件？"),
-            KINDS,
+            t!("What do you want to make?", "你想做什么？"),
+            options,
             None,
-        )? == 1
-    };
-    let kind = if code {
-        Kind::Code(ask_code(asker)?)
-    } else {
-        Kind::Declarative(ask_declarative(asker, &name)?)
-    };
-
-    let license = if official {
-        License::Mit(HOLDER.to_owned())
-    } else {
-        ask_license(asker)?
-    };
-
-    let agent = if official {
-        Agent::None
-    } else {
-        asker.section(
-            t!("Coding agent", "编程 agent"),
-            t!(
-                "wp writes a guide for your agent at the repository root: the rules its code must follow,\n\
-                 how to test and publish, and the plugin reference. A guide that exists is kept.",
-                "wp 会在仓库根目录为你的 agent 写一份指南：代码必须遵守的规则、\n\
-                 如何测试和发布，以及插件参考。已有的指南会保留。"
-            ),
-        );
-        Agent::from_choice(asker.choose(
-            "agent",
-            t!(
-                "Which coding agent will you use?",
-                "你会使用哪个编程 agent？"
-            ),
-            AGENTS,
-            Some(0),
-        )?)
-    };
-
-    let folder = plugin_folder(&id);
-    let repository = if is_empty_repository(&repository_root(&folder)) {
-        asker.section(
-            t!("Repository", "仓库"),
-            t!(
-                "This folder is empty, so wp can set up the repository too: a README that lists the plugins,\n\
-                 a .gitignore, a GitHub Actions workflow that checks and tests them on every push, and a\n\
-                 git repository when there is none.",
-                "这个目录是空的，所以 wp 也可以一并设置仓库：列出插件的 README、\n\
-                 .gitignore、每次推送时检查并测试插件的 GitHub Actions 工作流，\n\
-                 以及在没有 git 仓库时创建一个。"
-            ),
-        );
-        asker.choose(
-            "repository",
-            t!("Set up the repository too?", "也设置仓库吗？"),
-            REPOSITORY,
-            Some(0),
-        )? == 0
-    } else {
-        false
-    };
-    let readme = if official {
-        ask_readme(asker, &name, &id, &description)?
+        )?;
+        Some(options[choice].0)
     } else {
         None
     };
 
+    let name = ask_name(asker, "")?;
+    asker.mode = Mode::Defaults;
+    let id = ask_id(asker, official, &name, None)?;
+    let description = ask_description(asker, "")?;
+    let page = PAGES.iter().position(|p| Some(p.0) == start);
+    let code = match start {
+        Some(choice) => page.is_some() || choice == "other",
+        None if official => false,
+        None => {
+            asker.choose(
+                "kind",
+                t!("What kind of plugin is it?", "这是哪种插件？"),
+                KINDS,
+                None,
+            )? == 1
+        }
+    };
+    let mut custom_title = asker.peek("title").is_some();
+    let kind = if code {
+        let (runtime, command) = process(asker, None)?;
+        if start == Some("other") {
+            asker.mode = Mode::Prompt;
+        }
+        let code = interface(asker, runtime, command, page, None)?;
+        asker.mode = Mode::Defaults;
+        Kind::Code(code)
+    } else {
+        let single = ADDS.iter().position(|a| Some(a.0) == start);
+        Kind::Declarative(ask_declarative(
+            asker,
+            &name,
+            single,
+            None,
+            &mut custom_title,
+        )?)
+    };
+    let (license, agent) = if official {
+        (License::Mit(HOLDER.to_owned()), Agent::None)
+    } else {
+        (ask_license(asker, None)?, ask_agent(asker, Agent::Both)?)
+    };
+    let folder = plugin_folder(&id);
+    let empty = is_empty_repository(&root);
+    let repository = empty && ask_repository(asker, true)?;
+    let sections = if official {
+        official::sections_in(&root)
+    } else {
+        Vec::new()
+    };
+    let mut section = if sections.is_empty() {
+        None
+    } else {
+        Some(ask_section(asker, &sections, None)?)
+    };
+    let readme = table_row(&sections, section, &name, &id, &description)?;
     asker.finish(FLAGS)?;
-
     let (winc, detected) = if official {
         (official::WINC.to_owned(), false)
     } else {
@@ -186,57 +116,233 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
         kind,
         official,
     };
-    if !asker.quiet() {
-        super::summary(
-            &plugin,
-            &folder,
-            agent,
-            repository,
-            detected,
-            readme.is_some(),
-        );
-    }
-    let confirmed = asker.confirm(t!("Create the plugin?", "创建插件吗？"))?;
-    Ok(confirmed.then_some(Plan {
+    let mut plan = Plan {
         plugin,
         folder,
         agent,
         repository,
         readme,
-    }))
+    };
+    asker.mode = Mode::Edit;
+    loop {
+        if asker.interactive() || !asker.quiet() {
+            super::summary(
+                asker,
+                &plan,
+                empty,
+                detected,
+                section.map(|i| sections[i].as_str()),
+            );
+        }
+        match asker.select(
+            "create",
+            t!("Create the plugin?", "创建插件吗？"),
+            &[
+                ("create", "Create", "创建"),
+                ("change", "Change something", "修改某一项"),
+                ("cancel", "Cancel", "取消"),
+            ],
+            Some(0),
+        )? {
+            0 => return Ok(Some(plan)),
+            1 => (),
+            _ => return Ok(None),
+        }
+        let item = change_item(asker, &plan, empty)?;
+        let plugin = &mut plan.plugin;
+        match (item, &mut plugin.kind) {
+            ("name", kind) => {
+                let derived = !official && plugin.id == default_id(&plugin.name);
+                plugin.name = ask_name(asker, &plugin.name)?;
+                let current = (!derived).then_some(plugin.id.as_str());
+                plugin.id = ask_id(asker, official, &plugin.name, current)?;
+                plan.folder = plugin_folder(&plugin.id);
+                if !custom_title
+                    && let Kind::Declarative(d) = kind
+                    && let Some(cmd) = &mut d.command
+                {
+                    cmd.title = command_title(&plugin.name, &cmd.program);
+                }
+            }
+            ("description", _) => plugin.description = ask_description(asker, &plugin.description)?,
+            ("command" | "add", Kind::Declarative(d)) => {
+                let single = (item == "command").then_some(0);
+                *d = ask_declarative(asker, &plugin.name, single, Some(d), &mut custom_title)?;
+            }
+            ("language", Kind::Code(c)) => (c.runtime, c.command) = process(asker, Some(c))?,
+            ("page", Kind::Code(c)) => {
+                *c = interface(
+                    asker,
+                    c.runtime,
+                    std::mem::take(&mut c.command),
+                    None,
+                    Some(c),
+                )?;
+            }
+            ("license", _) => plugin.license = ask_license(asker, Some(&plugin.license))?,
+            ("agent", _) => plan.agent = ask_agent(asker, plan.agent)?,
+            ("repository", _) => plan.repository = ask_repository(asker, plan.repository)?,
+            ("section", _) => section = Some(ask_section(asker, &sections, section)?),
+            _ => unreachable!(),
+        }
+        plan.readme = table_row(
+            &sections,
+            section,
+            &plugin.name,
+            &plugin.id,
+            &plugin.description,
+        )?;
+    }
 }
 
-/// Asks which table of the root `README.md` lists the plugin and returns the README with its row.
-/// Returns `None` when the README has no tables of plugins.
-fn ask_readme(
-    asker: &mut Asker,
+/// Asks which part of the plan to change.
+fn change_item(asker: &mut Asker, plan: &Plan, empty: bool) -> Answer<&'static str> {
+    let plugin = &plan.plugin;
+    let mut items = vec![
+        ("name", "Name and id", "名称和 ID"),
+        ("description", "Description", "描述"),
+    ];
+    match &plugin.kind {
+        Kind::Declarative(d) if d.command.is_some() && contributions(d).len() == 1 => {
+            items.push(("command", "Command", "命令"))
+        }
+        Kind::Declarative(_) => items.push(("add", "Contributions", "贡献点")),
+        Kind::Code(_) => items.extend([
+            ("language", "Process", "进程"),
+            ("page", "Page and capabilities", "页面和能力"),
+        ]),
+    }
+    if !plugin.official {
+        items.extend([
+            ("license", "License", "许可证"),
+            ("agent", "Coding agent", "编程 agent"),
+        ]);
+    }
+    if empty {
+        items.push(("repository", "Repository", "仓库"));
+    }
+    if plan.readme.is_some() {
+        items.push(("section", "README table", "README 表格"));
+    }
+    let item = asker.select(
+        "change",
+        t!("What do you want to change?", "要修改什么？"),
+        &items,
+        None,
+    )?;
+    Ok(items[item].0)
+}
+
+fn ask_name(asker: &mut Asker, current: &str) -> Answer<String> {
+    let from_id = asker.peek("id").map(default_name);
+    asker.text(
+        &Question {
+            initial: current,
+            default: from_id.as_deref(),
+            placeholder: "Word Count",
+            help: t!(
+                "shown in Settings → Plugins and in the command palette",
+                "显示在设置 → 插件和命令面板中"
+            ),
+            ..Question::new("name", t!("Plugin name", "插件名称"))
+        },
+        display_name,
+    )
+}
+
+fn ask_id(asker: &mut Asker, official: bool, name: &str, current: Option<&str>) -> Answer<String> {
+    if official {
+        let folder = asker.text(
+            &Question {
+                initial: current
+                    .and_then(|id| id.strip_prefix("winc."))
+                    .unwrap_or(&slug(name)),
+                placeholder: "word-count",
+                help: t!(
+                    "the folder in plugins/. The id is winc. and the folder name.",
+                    "plugins/ 下的目录。ID 是 winc. 加上目录名。"
+                ),
+                ..Question::new("folder", t!("Plugin folder", "插件目录"))
+            },
+            new_folder,
+        )?;
+        Ok(format!("winc.{folder}"))
+    } else {
+        asker.text(
+            &Question {
+                initial: current.unwrap_or(&default_id(name)),
+                placeholder: "acme.word-count",
+                help: t!(
+                    "two or more parts joined by dots, starting with a name you own. winc.* is for \
+                     official plugins.",
+                    "由点连接的两段或更多段，以你拥有的名称开头。winc.* 留给官方插件。"
+                ),
+                ..Question::new("id", t!("Plugin id", "插件 ID"))
+            },
+            new_plugin_id,
+        )
+    }
+}
+
+fn ask_description(asker: &mut Asker, current: &str) -> Answer<String> {
+    asker.text(
+        &Question {
+            initial: current,
+            default: Some(""),
+            ..Question::new("description", t!("One-line description", "一句话描述"))
+        },
+        anything,
+    )
+}
+
+fn ask_agent(asker: &mut Asker, current: Agent) -> Answer<Agent> {
+    asker
+        .choose(
+            "agent",
+            t!(
+                "Which coding agent will you use?",
+                "你会使用哪个编程 agent？"
+            ),
+            AGENTS,
+            Some(current as usize),
+        )
+        .map(Agent::from_choice)
+}
+
+fn ask_repository(asker: &mut Asker, current: bool) -> Answer<bool> {
+    Ok(asker.choose(
+        "repository",
+        t!("Set up the repository too?", "也设置仓库吗？"),
+        REPOSITORY,
+        Some(usize::from(!current)),
+    )? == 0)
+}
+
+fn ask_section(asker: &mut Asker, sections: &[String], current: Option<usize>) -> Answer<usize> {
+    let options: Vec<_> = sections
+        .iter()
+        .map(|s| (s.as_str(), s.as_str(), s.as_str()))
+        .collect();
+    asker.choose(
+        "section",
+        t!("Which README table?", "选择哪个 README 表格？"),
+        &options,
+        current,
+    )
+}
+
+/// The text of the root `README.md` with the row of the plugin in the chosen table.
+fn table_row(
+    sections: &[String],
+    section: Option<usize>,
     name: &str,
     id: &str,
     description: &str,
 ) -> Answer<Option<String>> {
-    let root = root_dir();
-    let sections = official::sections_in(&root);
-    if sections.is_empty() {
+    let Some(index) = section else {
         return Ok(None);
-    }
-    asker.section(
-        "README",
-        t!(
-            "The README at the repository root lists every plugin in a table. Pick the one for this plugin.",
-            "仓库根目录的 README 用表格列出所有插件。请选择这个插件所在的表格。"
-        ),
-    );
-    let options: Vec<(&str, &str, &str)> = sections
-        .iter()
-        .map(|section| (section.as_str(), section.as_str(), section.as_str()))
-        .collect();
-    let index = asker.choose(
-        "section",
-        t!("Which table lists it?", "由哪个表格列出它？"),
-        &options,
-        None,
-    )?;
-    let text = fs::read_to_string(root.join("README.md"))
+    };
+    let text = fs::read_to_string(root_dir().join("README.md"))
         .map_err(|error| InquireError::Custom(error.to_string().into()))?;
     official::add_row(&text, &sections[index], name, id, description)
         .map(Some)
@@ -244,14 +350,7 @@ fn ask_readme(
 }
 
 /// Asks for the license of the plugin.
-fn ask_license(asker: &mut Asker) -> Answer<License> {
-    asker.section(
-        t!("License", "许可证"),
-        t!(
-            "Winc Registry needs a license for every plugin. wp writes its text to LICENSE.",
-            "Winc Registry 要求每个插件都有许可证。wp 会把许可证文本写入 LICENSE。"
-        ),
-    );
+fn ask_license(asker: &mut Asker, current: Option<&License>) -> Answer<License> {
     const OPTIONS: Options = &[
         ("MIT", "MIT: short and permissive", "MIT：简短宽松"),
         (
@@ -274,7 +373,11 @@ fn ask_license(asker: &mut Asker) -> Answer<License> {
             "license",
             t!("Which license?", "选择哪种许可证？"),
             OPTIONS,
-            Some(0),
+            Some(match current {
+                Some(License::Apache) => 1,
+                Some(License::Other(_)) => 2,
+                _ => 0,
+            }),
         )?,
     };
     Ok(match index {
@@ -282,6 +385,10 @@ fn ask_license(asker: &mut Asker) -> Answer<License> {
             let author = git_user();
             License::Mit(asker.text(
                 &Question {
+                    initial: match current {
+                        Some(License::Mit(holder)) => holder,
+                        _ => "",
+                    },
                     default: Some(author.as_str()).filter(|author| !author.is_empty()),
                     help: t!(
                         "your name or your team's, written into LICENSE",
@@ -295,6 +402,10 @@ fn ask_license(asker: &mut Asker) -> Answer<License> {
         1 => License::Apache,
         _ => License::Other(asker.text(
             &Question {
+                initial: match current {
+                    Some(License::Other(text)) => text,
+                    _ => "",
+                },
                 placeholder: "GPL-3.0-only",
                 help: t!(
                     "an SPDX expression such as GPL-3.0-only or MPL-2.0",
@@ -332,105 +443,117 @@ fn default_id(name: &str) -> String {
     if registry_id(&id) { id } else { String::new() }
 }
 
-/// Asks what a declarative plugin adds.
-fn ask_declarative(asker: &mut Asker, name: &str) -> Answer<Declarative> {
-    asker.section(
-        t!("Contributions", "贡献点"),
-        t!(
-            "Pick everything the plugin adds. Each one gets a working example you can edit.",
-            "选择插件要添加的所有内容。每一项都会得到一个可编辑的可用示例。"
-        ),
-    );
-    let picked = asker.pick(
-        "add",
-        t!("What should it add?", "要添加什么？"),
-        ADDS,
-        t!("space to tick, enter when done", "空格勾选，完成后按回车"),
-        None,
-        |picked| {
-            if picked.is_empty() {
-                Err(t!("Tick at least one.", "至少勾选一项。").to_owned())
-            } else {
-                Ok(())
-            }
-        },
-    )?;
+/// The contributions of `d`, as indexes of [`ADDS`].
+fn contributions(d: &Declarative) -> Vec<usize> {
+    [
+        d.command.is_some(),
+        d.snippets.is_some(),
+        d.formatter.is_some(),
+        d.language_server.is_some(),
+        d.file_type.is_some(),
+    ]
+    .into_iter()
+    .enumerate()
+    .filter_map(|(i, on)| on.then_some(i))
+    .collect()
+}
+
+/// Asks what a declarative plugin adds. `single` is the contribution that is already chosen.
+fn ask_declarative(
+    asker: &mut Asker,
+    name: &str,
+    single: Option<usize>,
+    current: Option<&Declarative>,
+    custom_title: &mut bool,
+) -> Answer<Declarative> {
+    let picked = if let Some(index) = single {
+        vec![index]
+    } else {
+        asker.pick(
+            "add",
+            t!("What should it add?", "要添加什么？"),
+            ADDS,
+            t!("space to tick, enter when done", "空格勾选，完成后按回车"),
+            current.map(contributions).as_deref(),
+            |picked| {
+                if picked.is_empty() {
+                    Err(t!("Tick at least one.", "至少勾选一项。").to_owned())
+                } else {
+                    Ok(())
+                }
+            },
+        )?
+    };
     let mut declarative = Declarative::default();
     if picked.contains(&0) {
-        declarative.command = Some(ask_command(asker, name)?);
+        declarative.command = Some(ask_command(
+            asker,
+            name,
+            current.and_then(|d| d.command.as_ref()),
+            custom_title,
+        )?);
     }
     if picked.contains(&1) {
-        asker.section(
-            t!("Snippets", "代码片段"),
-            t!(
-                "Snippets live in a JSON file. Winc offers them in the completion list by prefix.",
-                "代码片段存放在 JSON 文件中。Winc 会按前缀在补全列表中提供它们。"
-            ),
-        );
-        declarative.snippets = Some(language(
+        declarative.snippets = Some(ask_language(
             asker,
             "snippets-language",
             t!("Snippet language", "代码片段的语言"),
             true,
+            current
+                .and_then(|d| d.snippets.as_deref())
+                .unwrap_or_default(),
         )?);
     }
     if picked.contains(&2) {
-        asker.section(
-            t!("Formatter", "格式化器"),
-            t!(
-                "Winc pipes the document into the formatter and replaces it with the output.",
-                "Winc 把文档通过管道交给格式化器，并用输出替换原文档。"
-            ),
-        );
+        let old = current.and_then(|d| d.formatter.as_ref());
         declarative.formatter = Some(Tool {
-            language: language(
+            language: ask_language(
                 asker,
                 "formatter-language",
                 t!("Language to format", "要格式化的语言"),
                 false,
+                old.map_or("", |t| &t.language),
             )?,
-            words: words(
+            words: ask_words(
                 asker,
                 "formatter",
                 t!("Formatter command", "格式化器命令"),
                 "prettier --stdin-filepath ${file:path}",
+                &old.map(|t| t.words.join(" ")).unwrap_or_default(),
             )?,
         });
     }
     if picked.contains(&3) {
-        asker.section(
-            t!("Language server", "语言服务器"),
-            t!(
-                "Winc starts the server for documents of the language and talks LSP over stdio.",
-                "Winc 会为该语言的文档启动服务器，并通过标准输入输出使用 LSP 通信。"
-            ),
-        );
+        let old = current.and_then(|d| d.language_server.as_ref());
         declarative.language_server = Some(Tool {
-            language: language(asker, "server-language", t!("Language", "语言"), false)?,
-            words: words(
+            language: ask_language(
+                asker,
+                "server-language",
+                t!("Server language", "服务器的语言"),
+                false,
+                old.map_or("", |t| &t.language),
+            )?,
+            words: ask_words(
                 asker,
                 "server",
                 t!("Server command", "服务器命令"),
                 "taplo lsp stdio",
+                &old.map(|t| t.words.join(" ")).unwrap_or_default(),
             )?,
         });
     }
     if picked.contains(&4) {
-        asker.section(
-            t!("File type", "文件类型"),
-            t!(
-                "Files with these extensions open with the language's highlighting and tools.",
-                "带这些扩展名的文件会用该语言的高亮和工具打开。"
-            ),
-        );
-        let language = language(
+        let old = current.and_then(|d| d.file_type.as_ref());
+        let language = ask_language(
             asker,
             "filetype-language",
             t!("Existing language", "已有语言"),
             false,
+            old.map_or("", |t| &t.language),
         )?;
         let extensions = asker.list(
             &Question {
+                initial: &old.map(|t| t.extensions.join(", ")).unwrap_or_default(),
                 placeholder: "conf, cfg",
                 ..Question::new("extensions", t!("Extensions", "扩展名"))
             },
@@ -444,47 +567,73 @@ fn ask_declarative(asker: &mut Asker, name: &str) -> Answer<Declarative> {
     Ok(declarative)
 }
 
+fn command_title(name: &str, program: &str) -> String {
+    format!("{name}: Run {program}")
+}
+
 /// Asks about the command of a declarative plugin.
-fn ask_command(asker: &mut Asker, name: &str) -> Answer<Command> {
-    asker.section(
-        t!("Command", "命令"),
-        t!(
-            "A command starts one program, without a shell. Arguments may use variables such as\n\
-             ${file:path}, ${file:dir} and ${project:root}.",
-            "命令会启动一个程序，不经过 shell。参数中可以使用变量，如\n\
-             ${file:path}、${file:dir} 和 ${project:root}。"
-        ),
-    );
-    let program = asker.text(
-        &Question {
-            placeholder: "git",
-            help: t!(
-                "a program on the PATH. The manifest asks permission to start it.",
-                "PATH 中的程序。清单会申请启动它的权限。"
-            ),
-            ..Question::new("program", t!("Program", "程序"))
-        },
-        program_name,
-    )?;
-    let args = asker
-        .text(
+fn ask_command(
+    asker: &mut Asker,
+    name: &str,
+    current: Option<&Command>,
+    custom_title: &mut bool,
+) -> Answer<Command> {
+    let (program, args) = if asker.interactive()
+        && asker.mode == Mode::Defaults
+        && asker.peek("program").is_none()
+        && asker.peek("args").is_none()
+    {
+        let line = asker.text(
             &Question {
-                default: Some(""),
-                placeholder: "status --short",
+                placeholder: "git status --short",
                 help: t!(
-                    "separated by spaces. Leave empty for none.",
-                    "用空格分隔。留空表示没有。"
+                    "program and arguments, separated by spaces, without a shell",
+                    "程序和参数用空格分隔，不经过 shell"
                 ),
-                ..Question::new("args", t!("Arguments", "参数"))
+                ..Question::new("program", t!("Command to run", "要运行的命令"))
             },
-            anything,
-        )?
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
+            |line| program_name(line.split_whitespace().next().unwrap_or_default()),
+        )?;
+        let mut words = line.split_whitespace().map(str::to_owned);
+        (words.next().unwrap_or_default(), words.collect())
+    } else {
+        let program = asker.text(
+            &Question {
+                initial: current.map_or("", |c| &c.program),
+                placeholder: "git",
+                help: t!(
+                    "a program on the PATH. The manifest asks permission to start it.",
+                    "PATH 中的程序。清单会申请启动它的权限。"
+                ),
+                ..Question::new("program", t!("Program", "程序"))
+            },
+            program_name,
+        )?;
+        let args = asker
+            .text(
+                &Question {
+                    default: Some(""),
+                    initial: &current.map(|c| c.args.join(" ")).unwrap_or_default(),
+                    placeholder: "status --short",
+                    help: t!(
+                        "separated by spaces. Leave empty for none.",
+                        "用空格分隔。留空表示没有。"
+                    ),
+                    ..Question::new("args", t!("Arguments", "参数"))
+                },
+                anything,
+            )?
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        (program, args)
+    };
+    let suggested = command_title(name, &program);
     let title = asker.text(
         &Question {
-            default: Some(&format!("{name}: Run {program}")),
+            initial: current.filter(|_| *custom_title).map_or("", |c| &c.title),
+            placeholder: &suggested,
+            default: Some(""),
             help: t!(
                 "shown in the command palette and on the button",
                 "显示在命令面板和按钮上"
@@ -493,24 +642,38 @@ fn ask_command(asker: &mut Asker, name: &str) -> Answer<Command> {
         },
         anything,
     )?;
+    if asker.mode == Mode::Edit {
+        *custom_title = !title.is_empty();
+    }
+    let title = if *custom_title { title } else { suggested };
     let terminal = asker.choose(
         "in",
         t!("Where does it run?", "在哪里运行？"),
         PLACES,
-        Some(0),
+        Some(usize::from(current.is_some_and(|c| !c.terminal))),
     )? == 0;
     let bar = match asker.choose(
         "button",
         t!("Add a button?", "添加按钮吗？"),
         BUTTONS,
-        Some(0),
+        Some(match current.map(|c| c.bar) {
+            Some(Some(Bar::Tabs)) => 1,
+            Some(Some(Bar::Status)) => 2,
+            Some(None) => 3,
+            _ => 0,
+        }),
     )? {
         0 => Some(Bar::Toolbar),
         1 => Some(Bar::Tabs),
         2 => Some(Bar::Status),
         _ => None,
     };
-    let key = shortcut(asker, t!("Keyboard shortcut", "快捷键"), "")?;
+    let key = ask_shortcut(
+        asker,
+        t!("Keyboard shortcut", "快捷键"),
+        "",
+        current.and_then(|c| c.key.as_deref()).unwrap_or_default(),
+    )?;
     Ok(Command {
         title,
         program,
@@ -521,17 +684,8 @@ fn ask_command(asker: &mut Asker, name: &str) -> Answer<Command> {
     })
 }
 
-/// Asks about the process and capabilities of a code plugin.
-fn ask_code(asker: &mut Asker) -> Answer<Code> {
-    asker.section(
-        t!("Process", "进程"),
-        t!(
-            "Winc starts your program the first time the plugin is needed and exchanges JSON-RPC\n\
-             messages with it over standard input and output. Any language works.",
-            "Winc 在第一次需要插件时启动你的程序，并通过标准输入输出与它交换 JSON-RPC\n\
-             消息。任何语言都可以。"
-        ),
-    );
+/// Asks for the language of the process and the command that starts it.
+fn process(asker: &mut Asker, current: Option<&Code>) -> Answer<(Runtime, Vec<String>)> {
     let options: Vec<(&str, &str, &str)> = LANGUAGES
         .iter()
         .map(|(key, english, chinese, _)| (*key, *english, *chinese))
@@ -540,26 +694,18 @@ fn ask_code(asker: &mut Asker) -> Answer<Code> {
         "language",
         t!("Which language?", "使用哪种语言？"),
         &options,
-        None,
+        current.and_then(|c| LANGUAGES.iter().position(|l| l.3 == c.runtime)),
     )?]
     .3;
     let command = if runtime == Runtime::Other {
-        asker.section(
-            t!("Command", "命令"),
-            t!(
-                "Winc runs this command line without a shell. ${plugin:dir} is the plugin folder. Leave it\n\
-                 empty when your own build puts the program in .winc-bin.",
-                "Winc 运行这条命令行，不经过 shell。${plugin:dir} 是插件目录。如果你自己的构建\n\
-                 把程序放在 .winc-bin 中，请留空。"
-            ),
-        );
         asker
             .text(
                 &Question {
-                    default: Some(""),
+                    initial: &current.map(|c| c.command.join(" ")).unwrap_or_default(),
+                    default: (!asker.interactive()).then_some(""),
                     help: t!(
-                        "the program and its arguments, separated by spaces",
-                        "程序及其参数，用空格分隔"
+                        "leave empty for a program in .winc-bin",
+                        "若程序在 .winc-bin 中，请留空"
                     ),
                     ..Question::new(
                         "command",
@@ -575,24 +721,45 @@ fn ask_code(asker: &mut Asker) -> Answer<Code> {
         Vec::new()
     };
 
-    asker.section(
-        t!("Page", "页面"),
-        t!(
-            "A page is drawn from nodes your process sends: headings, text, buttons, inputs and more.",
-            "页面由你的进程发送的节点绘制：标题、文本、按钮、输入框等。"
-        ),
-    );
-    let page = match asker.choose(
-        "page",
-        t!("Where does it show its interface?", "界面显示在哪里？"),
-        PAGES,
-        Some(0),
-    )? {
+    Ok((runtime, command))
+}
+
+/// Asks for the page and the capabilities of a code plugin.
+fn interface(
+    asker: &mut Asker,
+    runtime: Runtime,
+    command: Vec<String>,
+    position: Option<usize>,
+    current: Option<&Code>,
+) -> Answer<Code> {
+    let old_page = current.and_then(|c| c.page.as_ref());
+    let position = if let Some(index) = position {
+        index
+    } else {
+        asker.choose(
+            "page",
+            t!("Where does it show its interface?", "界面显示在哪里？"),
+            PAGES,
+            Some(match old_page {
+                Some(Page::Sidebar) => 1,
+                Some(Page::Panel) => 2,
+                Some(Page::Preview(_)) => 3,
+                Some(Page::Viewer(_)) => 4,
+                None if current.is_some() => 5,
+                _ => 0,
+            }),
+        )?
+    };
+    let page = match position {
         0 => Some(Page::Tab),
         1 => Some(Page::Sidebar),
         2 => Some(Page::Panel),
         3 => Some(Page::Preview(asker.list(
             &Question {
+                initial: &match old_page {
+                    Some(Page::Preview(list)) => list.join(", "),
+                    _ => String::new(),
+                },
                 default: Some("markdown"),
                 ..Question::new(
                     "preview-languages",
@@ -603,6 +770,10 @@ fn ask_code(asker: &mut Asker) -> Answer<Code> {
         )?)),
         4 => Some(Page::Viewer(asker.list(
             &Question {
+                initial: &match old_page {
+                    Some(Page::Viewer(list)) => list.join(", "),
+                    _ => String::new(),
+                },
                 default: Some("*.csv"),
                 ..Question::new("patterns", t!("File name patterns", "文件名模式"))
             },
@@ -611,27 +782,27 @@ fn ask_code(asker: &mut Asker) -> Answer<Code> {
         _ => None,
     };
 
-    asker.section(
-        t!("Capabilities", "能力"),
-        t!(
-            "Each one adds a field to the manifest and a working handler to the process.\n\
-             Permissions are what the user approves when turning the plugin on. Following\n\
-             documents and previews need \"file\" for files on disk, so wp adds it for them.",
-            "每一项都会在清单中添加一个字段，并在进程中添加一个可用的处理程序。\n\
-             权限是用户启用插件时需要批准的内容。跟踪文档和预览需要读取磁盘文件的\n\
-             \"file\" 权限，所以 wp 会自动添加。"
-        ),
-    );
+    let mut selected = Vec::new();
+    if let Some(c) = current {
+        for (index, on) in [
+            (ACTION, c.key.is_some()),
+            (DOCUMENTS, !c.documents.is_empty()),
+            (COMPLETION, c.completion),
+            (FILE, c.file),
+            (EDIT, c.edit),
+        ] {
+            if on {
+                selected.push(index)
+            }
+        }
+    }
     let needs_trigger = page.is_none();
     let picked = asker.pick(
         "capabilities",
         t!("What else does it need?", "还需要什么？"),
         CAPABILITIES,
-        t!(
-            "space to tick, enter when done. Ticking none is fine.",
-            "空格勾选，完成后按回车。一项都不勾选也可以。"
-        ),
-        Some(&[]),
+        t!("space to tick, enter when done", "空格勾选，完成后按回车"),
+        Some(&selected),
         move |picked| {
             let starts = picked
                 .iter()
@@ -649,7 +820,12 @@ fn ask_code(asker: &mut Asker) -> Answer<Code> {
         },
     )?;
     let key = if picked.contains(&ACTION) {
-        shortcut(asker, t!("Shortcut", "快捷键"), "ctrl+alt+h")?
+        ask_shortcut(
+            asker,
+            t!("Shortcut", "快捷键"),
+            "ctrl+alt+h",
+            current.and_then(|c| c.key.as_deref()).unwrap_or_default(),
+        )?
     } else {
         None
     };
@@ -657,6 +833,7 @@ fn ask_code(asker: &mut Asker) -> Answer<Code> {
     let documents = if picked.contains(&DOCUMENTS) || completion {
         asker.list(
             &Question {
+                initial: &current.map(|c| c.documents.join(", ")).unwrap_or_default(),
                 default: Some("*"),
                 ..Question::new(
                     "documents-languages",
@@ -682,6 +859,16 @@ fn ask_code(asker: &mut Asker) -> Answer<Code> {
 
 /// A language identifier such as `rust`, or `*` when `any` allows every language.
 pub fn language(asker: &mut Asker, flag: &'static str, message: &str, any: bool) -> Answer<String> {
+    ask_language(asker, flag, message, any, "")
+}
+
+fn ask_language(
+    asker: &mut Asker,
+    flag: &'static str,
+    message: &str,
+    any: bool,
+    initial: &str,
+) -> Answer<String> {
     let help = if any {
         t!(
             "an id such as rust, python or markdown, or * for every language",
@@ -694,6 +881,7 @@ pub fn language(asker: &mut Asker, flag: &'static str, message: &str, any: bool)
         )
     };
     let question = Question {
+        initial,
         help,
         ..Question::new(flag, message)
     };
@@ -711,9 +899,20 @@ pub fn words(
     message: &str,
     placeholder: &str,
 ) -> Answer<Vec<String>> {
+    ask_words(asker, flag, message, placeholder, "")
+}
+
+fn ask_words(
+    asker: &mut Asker,
+    flag: &'static str,
+    message: &str,
+    placeholder: &str,
+    initial: &str,
+) -> Answer<Vec<String>> {
     Ok(asker
         .text(
             &Question {
+                initial,
                 placeholder,
                 help: t!(
                     "the program and its arguments, separated by spaces",
@@ -730,9 +929,19 @@ pub fn words(
 
 /// An optional keyboard shortcut such as `ctrl+alt+h`.
 pub fn shortcut(asker: &mut Asker, message: &str, default: &str) -> Answer<Option<String>> {
+    ask_shortcut(asker, message, default, "")
+}
+
+fn ask_shortcut(
+    asker: &mut Asker,
+    message: &str,
+    default: &str,
+    initial: &str,
+) -> Answer<Option<String>> {
     let key = asker
         .text(
             &Question {
+                initial,
                 default: Some(default),
                 help: t!(
                     "such as ctrl+alt+h or cmd+shift+r. Leave empty for none.",

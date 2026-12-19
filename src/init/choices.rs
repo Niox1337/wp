@@ -7,6 +7,39 @@ use crate::plugin::{Runtime, plain_program, registry_id, valid_id};
 use super::ask::Options;
 use super::{folder_problem, plugin_folder};
 
+pub const START: Options = &[
+    (
+        "command",
+        "A command with a toolbar button",
+        "带工具栏按钮的命令",
+    ),
+    ("snippets", "Code snippets", "代码片段"),
+    ("formatter", "A formatter", "格式化器"),
+    ("server", "A language server", "语言服务器"),
+    ("filetype", "A file type", "文件类型"),
+    ("several", "Several of these", "以上多项"),
+    (
+        "tab",
+        "A code plugin with a page in a tab",
+        "代码插件，页面在标签页中",
+    ),
+    (
+        "sidebar",
+        "A code plugin with a page in a sidebar",
+        "代码插件，页面在侧边栏中",
+    ),
+    (
+        "panel",
+        "A code plugin with a page in a bottom panel",
+        "代码插件，页面在底部面板中",
+    ),
+    (
+        "other",
+        "Another code plugin: preview, file viewer, completion, documents",
+        "其他代码插件：预览、文件查看器、补全、文档",
+    ),
+];
+
 pub const KINDS: Options = &[
     (
         "declarative",

@@ -4,7 +4,7 @@
 use std::io::IsTerminal;
 
 use inquire::validator::Validation;
-use inquire::{Confirm, InquireError, MultiSelect, Select, Text};
+use inquire::{InquireError, MultiSelect, Select, Text};
 
 use crate::args::Args;
 use crate::lang::{t, tf};
@@ -48,9 +48,21 @@ impl<'a> Question<'a> {
     }
 }
 
+/// How a question without a flag is answered when a person can be asked.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Mode {
+    /// By a prompt.
+    Prompt,
+    /// By its default, or by a prompt when it has none that is valid.
+    Defaults,
+    /// By a prompt, even when its flag is given.
+    Edit,
+}
+
 /// Where the answers come from.
 pub struct Asker<'a> {
     args: &'a Args,
+    pub(super) mode: Mode,
     /// Whether questions may be put to a person: standard input is a terminal and `--yes` is
     /// not given.
     interactive: bool,
@@ -91,6 +103,7 @@ impl<'a> Asker<'a> {
     pub fn new(args: &'a Args) -> Self {
         Self {
             args,
+            mode: Mode::Prompt,
             interactive: std::io::stdin().is_terminal() && !args.flag("yes"),
             quiet: args.flag("json"),
             heading: None,
@@ -122,6 +135,9 @@ impl<'a> Asker<'a> {
 
     /// The value of `--flag`, without counting it as used.
     pub fn peek(&self, flag: &str) -> Option<&'a str> {
+        if self.mode == Mode::Edit {
+            return None;
+        }
         self.args.value(flag).map(str::trim)
     }
 
@@ -156,20 +172,24 @@ impl<'a> Asker<'a> {
         C: Fn(&str) -> Result<(), String> + Clone + 'static,
     {
         let flag = question.flag;
+        let fallback = question
+            .default
+            .or(Some(question.initial).filter(|s| !s.is_empty()));
         let fixed = match self.take(flag) {
             Some(value) => Some(value),
-            None if !self.interactive => Some(
-                question
-                    .default
-                    .or(Some(question.initial).filter(|text| !text.is_empty()))
-                    .ok_or_else(|| missing(flag))?,
-            ),
+            None if !self.interactive => Some(fallback.ok_or_else(|| missing(flag))?),
             None => None,
         };
         if let Some(value) = fixed {
             return check(value)
                 .map(|()| value.to_owned())
                 .map_err(|problem| error(format!("--{flag}: {problem}")));
+        }
+        if self.mode == Mode::Defaults
+            && let Some(value) = fallback
+            && check(value).is_ok()
+        {
+            return Ok(value.to_owned());
         }
         self.flush();
         let mut prompt = Text::new(question.message);
@@ -245,7 +265,7 @@ impl<'a> Asker<'a> {
         options: Options,
         default: Option<usize>,
     ) -> Answer<usize> {
-        if !self.interactive {
+        if !self.interactive || (self.mode == Mode::Defaults && default.is_some()) {
             return default.ok_or_else(|| missing(flag));
         }
         self.flush();
@@ -255,6 +275,7 @@ impl<'a> Asker<'a> {
                 "↑↓ to move, enter to select, type to filter",
                 "↑↓ 移动，回车选择，输入可筛选"
             ))
+            .with_page_size(12)
             .with_vim_mode(true)
             .with_starting_cursor(default.unwrap_or(0))
             .raw_prompt()?
@@ -304,9 +325,17 @@ impl<'a> Asker<'a> {
             check(&picked).map_err(|problem| error(format!("--{flag}: {problem}")))?;
             return Ok(picked);
         }
+        if self.mode == Mode::Defaults
+            && let Some(picked) = default
+            && check(picked).is_ok()
+        {
+            return Ok(picked.to_vec());
+        }
         self.flush();
         let labels: Vec<&str> = options.iter().map(|(_, en, zh)| t!(*en, *zh)).collect();
         let picked = MultiSelect::new(message, labels)
+            .with_page_size(12)
+            .with_default(default.unwrap_or_default())
             .with_help_message(help)
             .with_validator(move |picked: &[inquire::list_option::ListOption<&&str>]| {
                 let indexes: Vec<usize> = picked.iter().map(|option| option.index).collect();
@@ -314,15 +343,6 @@ impl<'a> Asker<'a> {
             })
             .raw_prompt()?;
         Ok(picked.iter().map(|option| option.index).collect())
-    }
-
-    /// A yes or no. The answer is yes when nobody is asked.
-    pub fn confirm(&mut self, message: &str) -> Answer<bool> {
-        if !self.interactive {
-            return Ok(true);
-        }
-        self.heading = None;
-        Confirm::new(message).with_default(true).prompt()
     }
 }
 

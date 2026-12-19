@@ -21,7 +21,7 @@ use crate::development::{DOCS, try_steps};
 use crate::git;
 use crate::guide;
 use crate::lang::{t, tf};
-use crate::plugin::{Kind, License, Plugin};
+use crate::plugin::{Bar, Kind, License, Page, Plugin};
 use crate::project::repository_root;
 use crate::style;
 
@@ -186,13 +186,6 @@ fn banner() {
     println!(
         "  {}",
         style::dim(t!(
-            "Answer a few questions and wp writes a plugin folder that Winc loads as is.",
-            "回答几个问题，wp 就会写出一个 Winc 可以直接加载的插件目录。"
-        ))
-    );
-    println!(
-        "  {}",
-        style::dim(t!(
             "Use ↑ ↓ to move, space to tick, enter to confirm, esc to cancel.",
             "用 ↑ ↓ 移动，空格勾选，回车确认，esc 取消。"
         ))
@@ -232,21 +225,48 @@ pub fn folder_problem(folder: &Path) -> Option<String> {
     }
 }
 
-/// Prints what wp is about to write.
-fn summary(
-    plugin: &Plugin,
-    folder: &Path,
-    agent: Agent,
-    repository: bool,
-    detected: bool,
-    readme: bool,
-) {
-    style::section(t!("Summary", "摘要"), "");
-    let row =
-        |label: &str, value: &str| println!("  {} {value}", style::dim(&style::pad(label, 8)));
-    row("id", &style::bold(&plugin.id));
+/// Prints the plugin and the files wp is about to write.
+fn summary(asker: &Asker, plan: &Plan, empty: bool, detected: bool, section: Option<&str>) {
+    let review = asker.interactive();
+    let plugin = &plan.plugin;
+    let folder = &plan.folder;
+    let agent = plan.agent;
+    let repository = plan.repository;
+    let none = t!("none", "无");
+    let line = |text: &str| {
+        if asker.quiet() {
+            eprintln!("{text}");
+        } else {
+            println!("{text}");
+        }
+    };
+    line(&format!(
+        "\n{} {}",
+        style::accent("▍"),
+        style::bold(t!("Summary", "摘要"))
+    ));
+    let row = |label: &str, value: &str| {
+        let label = style::pad(label, if review { 13 } else { 8 });
+        let value = if value.is_empty() { none } else { value };
+        line(&format!("  {} {value}", style::dim(&label)));
+    };
+    let mut id = style::bold(&plugin.id);
+    if review {
+        id.push_str(&style::dim(t!(
+            "  The id cannot change once the plugin is registered.",
+            "  插件登记后不能更改 ID。"
+        )));
+    }
+    row("id", &id);
     row(t!("name", "名称"), &plugin.name);
-    row(t!("license", "许可证"), plugin.license.spdx());
+    if review {
+        row(t!("description", "描述"), &plugin.description);
+    }
+    let license = match &plugin.license {
+        License::Mit(holder) if review => format!("MIT  {holder}"),
+        other => other.spdx().to_owned(),
+    };
+    row(t!("license", "许可证"), &license);
     row(
         t!("folder", "目录"),
         &style::code(&folder.display().to_string()),
@@ -255,7 +275,9 @@ fn summary(
     let guides: Vec<String> = (agent.files().iter())
         .map(|(name, _)| root.join(name).display().to_string())
         .collect();
-    if !guides.is_empty() {
+    if review && !plugin.official {
+        row(t!("coding agent", "编程 agent"), &guides.join(", "));
+    } else if !guides.is_empty() {
         row("agent", &style::code(&guides.join(", ")));
     }
     if repository {
@@ -263,6 +285,8 @@ fn summary(
             t!("repo", "仓库"),
             &style::code(&repository::NAMES.join(", ")),
         );
+    } else if review && empty {
+        row(t!("repo", "仓库"), none);
     }
     let source = if plugin.official {
         t!("as in the official plugins", "与官方插件一致")
@@ -279,7 +303,9 @@ fn summary(
             style::dim(&tf!("({source})", "（{source}）"))
         ),
     );
-    if readme {
+    if review && let Some(table) = section {
+        row(t!("README table", "README 表格"), table);
+    } else if plan.readme.is_some() {
         row(
             "readme",
             t!(
@@ -289,14 +315,14 @@ fn summary(
         );
     }
     match &plugin.kind {
-        Kind::Declarative(declarative) => {
+        Kind::Declarative(declarative) if !review => {
             row(t!("kind", "类型"), t!("declarative", "声明式"));
             let programs = declarative.programs();
             if !programs.is_empty() {
                 row(t!("starts", "启动"), &programs.join(", "));
             }
         }
-        Kind::Code(code) => {
+        Kind::Code(code) if !review => {
             row(t!("kind", "类型"), t!("code", "代码"));
             match code.runtime.entry() {
                 Some(entry) => row(t!("entry", "入口"), entry),
@@ -307,8 +333,106 @@ fn summary(
                 None => row(t!("command", "命令"), &code.words().join(" ")),
             }
         }
+        kind => review_details(kind, &row),
     }
-    println!();
+    line("");
+}
+
+/// Prints what the plugin does, one row for each answer.
+fn review_details(kind: &Kind, row: &impl Fn(&str, &str)) {
+    let none = t!("none", "无");
+    match kind {
+        Kind::Declarative(d) => {
+            row(t!("kind", "类型"), t!("declarative", "声明式"));
+            if let Some(c) = &d.command {
+                let line = format!("{} {}", c.program, c.args.join(" "));
+                row(t!("command", "命令"), line.trim_end());
+                row(t!("title", "标题"), &c.title);
+                row(
+                    t!("runs in", "运行位置"),
+                    if c.terminal {
+                        t!("terminal", "终端")
+                    } else {
+                        t!("background", "后台")
+                    },
+                );
+                row(
+                    t!("button", "按钮"),
+                    match c.bar {
+                        Some(Bar::Toolbar) => t!("toolbar", "工具栏"),
+                        Some(Bar::Tabs) => t!("tab bar", "标签栏"),
+                        Some(Bar::Status) => t!("status bar", "状态栏"),
+                        None => none,
+                    },
+                );
+                row(t!("shortcut", "快捷键"), c.key.as_deref().unwrap_or(none));
+            }
+            if let Some(language) = &d.snippets {
+                row(t!("snippets", "代码片段"), language);
+            }
+            for (label, tool) in [
+                (t!("formatter", "格式化器"), &d.formatter),
+                (t!("server", "语言服务器"), &d.language_server),
+            ] {
+                if let Some(tool) = tool {
+                    row(
+                        label,
+                        &format!("{}  {}", tool.language, tool.words.join(" ")),
+                    );
+                }
+            }
+            if let Some(file) = &d.file_type {
+                row(
+                    t!("file type", "文件类型"),
+                    &format!("{}  {}", file.language, file.extensions.join(", ")),
+                );
+            }
+        }
+        Kind::Code(c) => {
+            row(t!("kind", "类型"), t!("code", "代码"));
+            let language = choices::LANGUAGES
+                .iter()
+                .find(|l| l.3 == c.runtime)
+                .unwrap()
+                .0;
+            let command = if c.built() {
+                t!("built into .winc-bin", "构建到 .winc-bin").to_owned()
+            } else {
+                c.words().join(" ")
+            };
+            row(t!("process", "进程"), &format!("{language}  {command}"));
+            let page = match &c.page {
+                Some(Page::Tab) => t!("tab", "标签页").to_owned(),
+                Some(Page::Sidebar) => t!("sidebar", "侧边栏").to_owned(),
+                Some(Page::Panel) => t!("bottom panel", "底部面板").to_owned(),
+                Some(Page::Preview(languages)) => {
+                    tf!("preview ({})", "预览（{}）", languages.join(", "))
+                }
+                Some(Page::Viewer(patterns)) => {
+                    tf!("file viewer ({})", "文件查看器（{}）", patterns.join(", "))
+                }
+                None => none.to_owned(),
+            };
+            row(t!("page", "页面"), &page);
+            let mut caps = Vec::new();
+            if let Some(key) = &c.key {
+                caps.push(tf!("shortcut {key}", "快捷键 {key}"));
+            }
+            if !c.documents.is_empty() {
+                caps.push(tf!("documents ({})", "文档（{}）", c.documents.join(", ")));
+            }
+            if c.completion {
+                caps.push(t!("completion", "补全").to_owned());
+            }
+            if c.needs_file() {
+                caps.push("file".to_owned());
+            }
+            if c.edit {
+                caps.push("edit".to_owned());
+            }
+            row(t!("capabilities", "能力"), &caps.join(", "));
+        }
+    }
 }
 
 /// Writes every file of the plan, and starts the git repository when the plan sets one up and

@@ -50,8 +50,8 @@ const GROUPS: &[(&str, &str, Flags)] = &[
             ),
             (
                 "--agent claude|agents|both|none",
-                "The agent guide to write (default: claude)",
-                "要写入的 agent 指南（默认值：claude）",
+                "Agent guides (default: both, AGENTS.md and CLAUDE.md)",
+                "编程指南（默认值：both，即 AGENTS.md 和 CLAUDE.md）",
             ),
             (
                 "--repository yes|no",
@@ -219,22 +219,20 @@ const GROUPS: &[(&str, &str, Flags)] = &[
 
 pub fn text() -> String {
     let mut text = tf!(
-        "{} ask about a new plugin step by step and write it\n\n{}\n  wp init [OPTIONS]\n\n\
-         The plugin goes into plugins/<last part of the id> in the current folder.\n\n\
-         In the official plugins repository (a remote is DEEIX-AI/winc-plugins) the plugin is declarative with\n\
-         the id winc.<folder> and the license of the repository, wp asks about neither, and writes the\n\
-         files of the other plugins there. It adds a row to the table of the README that lists the plugin.\n\n\
-         Every question has a flag, and a question whose flag is given is not asked. Without a\n\
-         terminal, or with --yes, a question without a flag takes its default, or fails naming the\n\
-         flag when it has none. A flag that the other answers make useless is an error.\n",
-        "{} 逐步询问新插件的信息并写出它\n\n{}\n  wp init [OPTIONS]\n\n\
-         插件会写入当前目录的 plugins/<ID 的最后一段>。\n\n\
-         在官方插件仓库（有一个远程仓库是 DEEIX-AI/winc-plugins）中，插件是声明式的，\n\
-         ID 为 winc.<目录>，许可证沿用仓库的许可证。wp 不会询问这两项，并写入与其他插件\n\
-         相同的文件，还会在 README 中列出插件的表格里添加一行。\n\n\
-         每个问题都有对应的选项，已给出选项的问题不会再问。没有终端或使用 --yes 时，没有\n\
-         选项的问题取默认值，没有默认值则报错并指出需要的选项。如果其他答案使某个选项\n\
-         失去作用，也会报错。\n",
+        "{} create a plugin in plugins/<last part of the id>\n\n{}\n  wp init [OPTIONS]\n\n\
+         Choose what to make, name it and enter the details, such as a command or language.\n\
+         Review the summary and select Create, Change something or Cancel. Esc cancels.\n\
+         In the official plugins repository, choose a declarative plugin and its README table.\n\
+         wp uses winc.<folder> and the repository license.\n\n\
+         Flags answer prompts. --kind, --add, --page or --capabilities skips the first menu.\n\
+         With --yes or without a terminal, omitted options use defaults. Missing required\n\
+         flags and flags that do not apply are errors.\n",
+        "{} 在 plugins/<ID 的最后一段> 中创建插件\n\n{}\n  wp init [OPTIONS]\n\n\
+         选择要做的插件，输入名称，再填写命令或语言等信息。\n\
+         查看摘要后选择“创建”“修改某一项”或“取消”。按 Esc 取消。\n\
+         在官方插件仓库中，选择声明式插件和 README 表格。wp 使用 winc.<目录> 和仓库的许可证。\n\n\
+         已用选项回答的问题不会再问。指定 --kind、--add、--page 或 --capabilities 会跳过首个菜单。\n\
+         使用 --yes 或没有终端时，未指定的选项取默认值。缺少必需选项或传入不适用的选项会报错。\n",
         style::accent("wp init"),
         style::bold(t!("Usage", "用法")),
     );

@@ -17,7 +17,7 @@ well, as do the archives on the GitHub releases page.
 
 | Command | What it does |
 | ------- | ------------ |
-| `wp init` | Asks about a new plugin step by step and writes it into `plugins/` |
+| `wp init` | Creates a plugin in `plugins/` after you review the settings |
 | `wp add [WHAT]` | Adds a command, page, setting, permission or another contribution to an existing plugin |
 | `wp import EXTENSION` | Turns a VS Code extension with themes, snippets or languages into a plugin |
 | `wp theme NAME` | Starts a color theme from a built-in theme of Winc |
@@ -60,20 +60,22 @@ dependencies.
 wp init
 ```
 
-Run it in the repository that holds your plugins. The wizard asks for the name and the id of the plugin,
-then for its kind, and follows the branches:
+Run `wp init` where you keep your plugins. A toolbar command takes four prompts with Git's
+`user.name` set and a free folder.
 
-- **Declarative** plugins are a manifest only. Pick any of a command that runs a program (with a
-  toolbar, tab bar or status bar button and a shortcut), snippets, a formatter, a language server and
-  file extensions for an existing language.
-- **Code** plugins also run a process you write. Pick Python, TypeScript, Node.js, Deno, Go, Rust, Zig,
-  C or another language with your own command line, where the page goes (a
-  tab, the sidebar, the bottom panel, a live preview, a file viewer or no page), then the capabilities:
-  an action shortcut, following open documents, completion, and the `file` and `edit` permissions.
+1. Choose **A command with a toolbar button**.
+2. Enter a plugin name such as `Git Status`. wp derives the id from your Git name and the plugin
+   name. It asks for an id if the suggestion is invalid or the folder is taken.
+3. Enter the command, for example `git status --short`. wp splits it on whitespace and runs it
+   in a terminal without a shell.
+4. Review the summary. Choose **Create**, **Change something** to edit one item, or **Cancel**.
+   Esc cancels without writing files. The id is permanent once the plugin is registered.
 
-It then asks for a license. The plugin goes into `plugins/<name>` in the current folder, where `<name>` is
-the last part of the id. That is the layout [Winc Registry](https://github.com/DEEIX-AI/winc-registry)
-expects. wp writes a folder that Winc loads as it is and that the registry accepts:
+The first menu also offers snippets, a formatter, a language server, a file type or several of
+these together. For a code plugin, choose a tab, sidebar or bottom panel, then a programming
+language. Choose **Another code plugin** for previews, file viewers, completion or document tracking.
+
+wp writes the plugin to `plugins/<last part of the id>` with an MIT license by default.
 
 | File | Purpose |
 | ---- | ------- |
@@ -86,16 +88,13 @@ expects. wp writes a folder that Winc loads as it is and that the registry accep
 | `LICENSE` | The MIT or Apache-2.0 text. For another license the author adds the text |
 | `DEVELOPMENT.md` | The files explained, how to load and try the plugin, how to publish it, and links to the docs |
 
-wp also asks which coding agent you use and writes its guide at the repository root, the folder above
-`plugins/`: `CLAUDE.md` for Claude Code, `AGENTS.md` for Codex, Cursor and other agents, or both, with
-`CLAUDE.md` importing `AGENTS.md`. The guide holds the rules for the agent's code and commits (small and
-fast code, no malicious code, no data collection, least permission, no AI co-author lines), how to use wp,
-test and publish, a map of every docs page and the reference pages. A guide that already exists is kept.
+By default wp writes `AGENTS.md` and a `CLAUDE.md` that imports it at the repository root.
+Existing guides are kept. In an empty folder wp also sets up Git, `README.md`, `.gitignore`
+and a GitHub Actions workflow. The official plugins repository accepts only declarative plugins.
+There wp uses the repository license, skips the guides and asks which README table to update.
 
-Every question has a flag, listed by `wp init --help`, so agents and scripts can write a plugin without
-a terminal. In an empty repository wp also offers a `README.md`, a `.gitignore` and a GitHub workflow that
-checks and tests the plugins on macOS, Linux and Windows. In the official plugins repository it follows the
-conventions there.
+See `wp init --help` for flags. With `--yes` or without a terminal, wp uses defaults for omitted
+options and reports missing required flags.
 
 `wp add` adds one thing to a plugin that exists. It edits `plugin.json` in place and keeps its comments and
 layout, adds the texts to every locale file, and prints the handler code when the process needs some.
