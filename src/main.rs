@@ -271,6 +271,13 @@ fn commands() -> Vec<Command> {
             upgrade::run,
         ),
         command(
+            "language",
+            "[LANGUAGE]",
+            t!("Choose the interface language", "选择界面语言"),
+            &lang::SPEC,
+            lang::run,
+        ),
+        command(
             "completions",
             "SHELL",
             t!(

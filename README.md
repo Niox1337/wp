@@ -37,6 +37,7 @@ well, as do the archives on the GitHub releases page.
 | `wp upgrade [FOLDER]` | Brings an older plugin up to date with what Winc Registry expects |
 | `wp docs QUERY` | Searches the plugin docs offline |
 | `wp explain TERM` | Says what a field, permission, check code or error code means |
+| `wp language [LANGUAGE]` | Shows or sets the interface language |
 | `wp completions SHELL` | Prints the completion script for bash, zsh, fish or PowerShell |
 
 `wp <command> --help` explains a command and its flags. Without a folder, a command works on the plugin in
@@ -45,8 +46,9 @@ standard output, `--yes` to answer every question with its default, and `--winc 
 program, which is otherwise the `WINC` variable, `winc` on the `PATH` or the installed app. Every step
 that leaves the machine asks first.
 
-wp speaks English and Simplified Chinese. The language comes from `LC_ALL`, `LC_MESSAGES` or `LANG`, then
-from the system. `--json` is always in English. `NO_COLOR` turns colors off.
+Run `wp language` to choose English (`en`) or Simplified Chinese (`zh`). wp remembers your choice.
+`wp language auto` clears it and restores the default order of `LC_ALL`, `LC_MESSAGES`, `LANG`, then
+the system language. `--json` is always in English. `NO_COLOR` turns colors off.
 
 wp collects nothing about you. It makes no network calls of its own, except that `wp release` and
 `wp publish` use GitHub through `git` and `gh`. The tools of your language that wp runs may download
