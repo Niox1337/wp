@@ -29,9 +29,20 @@ jobs:
 
   publish:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - winc-wp-darwin-arm64
+          - winc-wp-darwin-x64
+          - winc-wp-linux-x64
+          - winc-wp-linux-arm64
+          - winc-wp-win32-x64
+          - winc-wp-win32-arm64
+          - winc-wp
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v7
@@ -47,27 +58,21 @@ jobs:
         run: node npm/stage.mjs "${GITHUB_REF_NAME#v}" artifacts
       - run: npm install --global npm@11
       - name: Stage on npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          failed=0
-          # Skips a version that npm already has. A refused package does not stop the others.
-          stage() {
-            local name
-            name="$(node -p "require('./$1/package.json').name")"
-            if npm stage list "$name" | grep -x "version: $version" ||
-              npm view "$name@$version" version 2> /dev/null | grep -x "$version"; then
-              echo "$name $version is on npm"
-            elif ! npm stage publish "./$1" --provenance --access public; then
-              failed=1
-            fi
-          }
-          for dir in npm/dist/winc-wp-*; do
-            stage "$dir"
-          done
-          stage npm/dist/winc-wp
-          exit "$failed"
+        run: npm stage publish ./npm/dist/${{ matrix.package }} --provenance --access public
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: wp-*
+      - name: Stage packages
+        run: node npm/stage.mjs "${GITHUB_REF_NAME#v}" artifacts
       - name: Archive binaries
         run: |
           mkdir release
