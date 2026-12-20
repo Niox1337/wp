@@ -1,8 +1,10 @@
 //! The choices behind the questions of `wp init`: the options of each list, the flag names and
 //! the checks of typed answers.
 
-use crate::lang::t;
-use crate::plugin::{Runtime, plain_program, registry_id, valid_id};
+use crate::lang::{t, tf};
+use crate::plugin::{
+    BUILT_IN_LANGUAGES, Runtime, language_tag, plain_program, registry_id, valid_id,
+};
 
 use super::ask::Options;
 use super::{folder_problem, plugin_folder};
@@ -17,6 +19,11 @@ pub const START: Options = &[
     ("formatter", "A formatter", "格式化器"),
     ("server", "A language server", "语言服务器"),
     ("filetype", "A file type", "文件类型"),
+    (
+        "localization",
+        "An interface language for Winc",
+        "Winc 界面语言",
+    ),
     ("several", "Several of these", "以上多项"),
     (
         "tab",
@@ -185,6 +192,11 @@ pub const ADDS: Options = &[
         "File extensions for an existing language",
         "已有语言的文件扩展名",
     ),
+    (
+        "localization",
+        "An interface language for Winc",
+        "Winc 的界面语言",
+    ),
 ];
 
 pub const PLACES: Options = &[
@@ -250,6 +262,8 @@ pub const FLAGS: &[&str] = &[
     "kind",
     "id",
     "name",
+    "localization-id",
+    "localization-name",
     "description",
     "license",
     "holder",
@@ -400,4 +414,26 @@ pub fn pattern(text: &str) -> bool {
 
 pub fn language_or_any_item(text: &str) -> bool {
     language_or_any(text).is_ok()
+}
+
+/// Accepts a BCP 47 language tag that is not one of the languages built into Winc.
+pub fn interface_language(text: &str) -> Result<(), String> {
+    match language_tag(text) {
+        None => Err(t!(
+            "Use a BCP 47 language tag such as ja or pt-BR.",
+            "请使用 BCP 47 语言标签，如 ja 或 pt-BR。"
+        )
+        .to_owned()),
+        Some(tag)
+            if BUILT_IN_LANGUAGES
+                .iter()
+                .any(|built_in| built_in.eq_ignore_ascii_case(&tag)) =>
+        {
+            Err(tf!(
+                "{tag} is built into Winc and cannot come from a plugin.",
+                "{tag} 已内置于 Winc，不能由插件提供。"
+            ))
+        }
+        Some(_) => Ok(()),
+    }
 }

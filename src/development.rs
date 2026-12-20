@@ -85,6 +85,18 @@ fn files(plugin: &Plugin) -> Vec<(String, String)> {
                     "the snippets, in the same format as VS Code snippet files.".to_owned(),
                 ));
             }
+            if let Some(localization) = &declarative.localization {
+                files.push((
+                    format!("{}/common.ftl", localization.tag),
+                    format!(
+                        "a first file of the interface language, in the Fluent format. Copy the other \
+                         files of [`crates/winc-i18n/locales/en-US`]\
+                         (https://github.com/DEEIX-AI/Winc/tree/dev/crates/winc-i18n/locales/en-US) \
+                         from the Winc source code into `{}/` and translate them. Messages that are missing are shown in English.",
+                        localization.tag
+                    ),
+                ));
+            }
         }
         Kind::Code(code) => {
             if let Some(entry) = code.runtime.entry() {
@@ -327,6 +339,18 @@ fn declarative_use(declarative: &Declarative) -> Vec<Step> {
             ),
         ));
     }
+    if let Some(localization) = &declarative.localization {
+        steps.push((
+            format!(
+                "Open Settings and pick \"{}\" in \"Interface Language\". The texts you translated replace the English ones.",
+                localization.name
+            ),
+            format!(
+                "打开「设置」，在「界面语言」中选择「{}」。翻译过的文本会替换英文。",
+                localization.name
+            ),
+        ));
+    }
     if let Some(file_type) = &declarative.file_type {
         let extensions: Vec<String> = file_type
             .extensions
@@ -460,6 +484,9 @@ fn links(plugin: &Plugin) -> Vec<(&'static str, &'static str)> {
             }
             if declarative.file_type.is_some() {
                 links.push(("File types", "contributions/file-types"));
+            }
+            if declarative.localization.is_some() {
+                links.push(("Interface languages", "contributions/interface-languages"));
             }
         }
         Kind::Code(code) => {

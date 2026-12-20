@@ -71,9 +71,9 @@ Run `wp init` where you keep your plugins. A toolbar command takes four prompts 
 4. Review the summary. Choose **Create**, **Change something** to edit one item, or **Cancel**.
    Esc cancels without writing files. The id is permanent once the plugin is registered.
 
-The first menu also offers snippets, a formatter, a language server, a file type or several of
-these together. For a code plugin, choose a tab, sidebar or bottom panel, then a programming
-language. Choose **Another code plugin** for previews, file viewers, completion or document tracking.
+The first menu also offers snippets, a formatter, a language server, a file type, an interface
+language for Winc or several of these together. For a code plugin, choose a tab, sidebar or bottom
+panel, then a programming language. Choose **Another code plugin** for previews, file viewers, completion or document tracking.
 
 wp writes the plugin to `plugins/<last part of the id>` with an MIT license by default.
 

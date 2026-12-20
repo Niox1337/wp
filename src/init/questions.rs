@@ -8,10 +8,10 @@ use inquire::InquireError;
 use crate::git;
 use crate::lang::t;
 use crate::plugin::{
-    Bar, CODE_WINC, Code, Command, Declarative, FileType, Kind, License, Page, Plugin, Runtime,
-    Tool, default_name, registry_id,
+    Bar, CODE_WINC, Code, Command, Declarative, FileType, Kind, LOCALIZATION_WINC, License,
+    Localization, Page, Plugin, Runtime, Tool, default_name, language_tag, registry_id,
 };
-use crate::winc;
+use crate::{version, winc};
 
 use super::ask::{Answer, Asker, Mode, Options, Question, anything};
 use super::choices::*;
@@ -30,15 +30,20 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
             .iter()
             .all(|flag| asker.peek(flag).is_none())
     {
-        let options = if official {
-            &START[..=ADDS.len()]
-        } else {
-            START
-        };
+        let options: Vec<_> = START
+            .iter()
+            .take(if official {
+                ADDS.len() + 1
+            } else {
+                START.len()
+            })
+            .filter(|entry| !(official && entry.0 == "localization"))
+            .copied()
+            .collect();
         let choice = asker.select(
             "kind",
             t!("What do you want to make?", "你想做什么？"),
-            options,
+            &options,
             None,
         )?;
         Some(options[choice].0)
@@ -77,6 +82,7 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
         Kind::Declarative(ask_declarative(
             asker,
             &name,
+            official,
             single,
             None,
             &mut custom_title,
@@ -105,7 +111,8 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
     let (winc, detected) = if official {
         (official::WINC.to_owned(), false)
     } else {
-        winc_range(code, winc_flag)
+        let localization = matches!(&kind, Kind::Declarative(d) if d.localization.is_some());
+        winc_range(code, localization, winc_flag)
     };
     let plugin = Plugin {
         id,
@@ -167,7 +174,14 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
             ("description", _) => plugin.description = ask_description(asker, &plugin.description)?,
             ("command" | "add", Kind::Declarative(d)) => {
                 let single = (item == "command").then_some(0);
-                *d = ask_declarative(asker, &plugin.name, single, Some(d), &mut custom_title)?;
+                *d = ask_declarative(
+                    asker,
+                    &plugin.name,
+                    official,
+                    single,
+                    Some(d),
+                    &mut custom_title,
+                )?;
             }
             ("language", Kind::Code(c)) => (c.runtime, c.command) = process(asker, Some(c))?,
             ("page", Kind::Code(c)) => {
@@ -451,6 +465,7 @@ fn contributions(d: &Declarative) -> Vec<usize> {
         d.formatter.is_some(),
         d.language_server.is_some(),
         d.file_type.is_some(),
+        d.localization.is_some(),
     ]
     .into_iter()
     .enumerate()
@@ -462,6 +477,7 @@ fn contributions(d: &Declarative) -> Vec<usize> {
 fn ask_declarative(
     asker: &mut Asker,
     name: &str,
+    official: bool,
     single: Option<usize>,
     current: Option<&Declarative>,
     custom_title: &mut bool,
@@ -472,7 +488,11 @@ fn ask_declarative(
         asker.pick(
             "add",
             t!("What should it add?", "要添加什么？"),
-            ADDS,
+            if official {
+                &ADDS[..ADDS.len() - 1]
+            } else {
+                ADDS
+            },
             t!("space to tick, enter when done", "空格勾选，完成后按回车"),
             current.map(contributions).as_deref(),
             |picked| {
@@ -563,6 +583,37 @@ fn ask_declarative(
             language,
             extensions,
         });
+    }
+    if picked.contains(&5) {
+        let old = current.and_then(|d| d.localization.as_ref());
+        let tag = asker.text(
+            &Question {
+                initial: old.map_or("", |l| &l.tag),
+                placeholder: "ja",
+                help: t!(
+                    "a BCP 47 tag such as ja, fr or pt-BR",
+                    "BCP 47 语言标签，如 ja、fr 或 pt-BR"
+                ),
+                ..Question::new("localization-id", t!("Language tag", "语言标签"))
+            },
+            interface_language,
+        )?;
+        let name = asker.text(
+            &Question {
+                initial: old.map_or("", |l| &l.name),
+                placeholder: "日本語",
+                help: t!(
+                    "the name written in that language, shown in the language menu of Winc",
+                    "用该语言书写的名称，显示在 Winc 的语言菜单中"
+                ),
+                ..Question::new("localization-name", t!("Language name", "语言名称"))
+            },
+            text_problem,
+        )?;
+        declarative.localization = Some(Box::new(Localization {
+            tag: language_tag(&tag).unwrap_or(tag),
+            name,
+        }));
     }
     Ok(declarative)
 }
@@ -956,14 +1007,25 @@ fn ask_shortcut(
 }
 
 /// The supported Winc versions: from the Winc program found by [`winc::find`] when there is
-/// one. The second value tells whether it came from `winc --version`.
-fn winc_range(code: bool, flag: Option<&Path>) -> (String, bool) {
+/// one, and from [`LOCALIZATION_WINC`] for an interface language when that Winc is older. The
+/// second value tells whether it came from `winc --version`.
+fn winc_range(code: bool, localization: bool, flag: Option<&Path>) -> (String, bool) {
     let installed = winc::find(flag)
         .ok()
-        .and_then(|program| winc::version(&program));
+        .and_then(|program| winc::version(&program))
+        .filter(|version| !localization || at_least(version, LOCALIZATION_WINC));
     match installed {
         Some(version) => (format!(">={version}"), true),
+        None if localization => (format!(">={LOCALIZATION_WINC}"), false),
         None if code => (CODE_WINC.to_owned(), false),
         None => (DECLARATIVE_WINC.to_owned(), false),
+    }
+}
+
+/// Whether the SemVer `version` is `minimum` or later. A version that does not parse is not.
+fn at_least(version: &str, minimum: &str) -> bool {
+    match (version::parse(version), version::parse(minimum)) {
+        (Ok(version), Ok(minimum)) => version::compare(&version, &minimum).is_ge(),
+        _ => false,
     }
 }

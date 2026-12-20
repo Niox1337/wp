@@ -82,8 +82,8 @@ const GROUPS: &[(&str, &str, Flags)] = &[
         &[
             (
                 "--add LIST",
-                "Any of command, snippets, formatter, server, filetype, separated by commas",
-                "command、snippets、formatter、server、filetype 中的任意几个，用逗号分隔",
+                "Any of command, snippets, formatter, server, filetype, localization, separated by commas",
+                "command、snippets、formatter、server、filetype、localization 中的任意几个，用逗号分隔",
             ),
             (
                 "--program NAME",
@@ -149,6 +149,16 @@ const GROUPS: &[(&str, &str, Flags)] = &[
                 "--extensions LIST",
                 "The file extensions, separated by commas",
                 "文件扩展名，用逗号分隔",
+            ),
+            (
+                "--localization-id TAG",
+                "The BCP 47 tag of an interface language, such as ja or pt-BR",
+                "界面语言的 BCP 47 标签，如 ja 或 pt-BR",
+            ),
+            (
+                "--localization-name TEXT",
+                "The name of the interface language written in that language",
+                "用该语言书写的界面语言名称",
             ),
         ],
     ),

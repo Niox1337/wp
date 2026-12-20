@@ -57,6 +57,61 @@ pub struct Declarative {
     pub formatter: Option<Tool>,
     pub language_server: Option<Tool>,
     pub file_type: Option<FileType>,
+    pub localization: Option<Box<Localization>>,
+}
+
+/// An interface language that the plugin adds to Winc.
+pub struct Localization {
+    /// The BCP 47 tag, such as `pt-BR`. It also names the folder of the `.ftl` files.
+    pub tag: String,
+    /// The name of the language written in that language.
+    pub name: String,
+}
+
+/// The first Winc release that loads interface languages from plugins.
+pub const LOCALIZATION_WINC: &str = "0.3.978";
+
+/// The interface languages built into Winc, which a plugin cannot provide.
+pub const BUILT_IN_LANGUAGES: [&str; 3] = ["en-US", "zh-CN", "zh-Hant"];
+
+/// `tag` as a normalized BCP 47 language tag, such as `pt_br` as `pt-BR`, or `None` when it is
+/// not one.
+pub fn language_tag(tag: &str) -> Option<String> {
+    let tag = tag
+        .trim()
+        .split('@')
+        .next()
+        .unwrap_or_default()
+        .replace('_', "-");
+    let mut parts = tag.split('-');
+    let language = parts.next()?;
+    let letters = |part: &str| part.chars().all(|char| char.is_ascii_alphabetic());
+    if !letters(language) || !matches!(language.len(), 2 | 3 | 5..=8) {
+        return None;
+    }
+    let mut normalized = vec![language.to_ascii_lowercase()];
+    let mut stage = 0;
+    for part in parts {
+        let digits = part.chars().all(|char| char.is_ascii_digit());
+        let alphanumeric = part.chars().all(|char| char.is_ascii_alphanumeric());
+        let variant = alphanumeric
+            && (matches!(part.len(), 5..=8)
+                || (part.len() == 4 && part.starts_with(|char: char| char.is_ascii_digit())));
+        if stage < 1 && part.len() == 4 && letters(part) {
+            let (first, rest) = part.split_at(1);
+            normalized.push(first.to_ascii_uppercase() + &rest.to_ascii_lowercase());
+            stage = 1;
+        } else if stage < 2 && ((part.len() == 2 && letters(part)) || (part.len() == 3 && digits)) {
+            normalized.push(part.to_ascii_uppercase());
+            stage = 2;
+        } else if variant {
+            normalized.push(part.to_ascii_lowercase());
+            stage = 3;
+        } else {
+            return None;
+        }
+    }
+    Some(normalized.join("-"))
 }
 
 /// A command that starts one program without a shell.
@@ -242,6 +297,12 @@ impl Plugin {
             Kind::Declarative(declarative) => {
                 if let Some(language) = &declarative.snippets {
                     files.push((snippet_path(language), self.snippet_file()));
+                }
+                if let Some(localization) = &declarative.localization {
+                    files.push((
+                        format!("{}/common.ftl", localization.tag),
+                        localization_file(localization),
+                    ));
                 }
             }
             Kind::Code(code) => files.extend(self.code_files(code)),
@@ -443,6 +504,12 @@ impl Declarative {
 
     fn contributes(&self) -> Map<String, Value> {
         let mut contributes = Map::new();
+        if let Some(localization) = &self.localization {
+            contributes.insert(
+                "localizations".into(),
+                json!([{ "id": localization.tag, "name": localization.name, "path": localization.tag }]),
+            );
+        }
         if let Some(file_type) = &self.file_type {
             contributes.insert(
                 "languages".into(),
@@ -753,4 +820,18 @@ fn inline(value: &Value) -> String {
         }
         _ => value.to_string(),
     }
+}
+
+/// The first language file of an interface language: a few messages of Winc in English, ready
+/// to be translated.
+fn localization_file(localization: &Localization) -> String {
+    format!(
+        "### Interface texts of Winc in {}. Replace the English text after each = with the translation.\n\
+         ### Messages that are missing from the files in this folder are shown in English.\n\n\
+         common-cancel = Cancel\n\
+         common-close = Close\n\
+         common-open = Open\n\
+         common-save = Save\n",
+        localization.name
+    )
 }

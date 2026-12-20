@@ -60,6 +60,8 @@ pub const SPEC: Spec = Spec {
         ("patterns", true),
         ("capabilities", true),
         ("documents-languages", true),
+        ("localization-id", true),
+        ("localization-name", true),
         ("repository", true),
         ("folder", true),
         ("section", true),
@@ -380,6 +382,12 @@ fn review_details(kind: &Kind, row: &impl Fn(&str, &str)) {
                         &format!("{}  {}", tool.language, tool.words.join(" ")),
                     );
                 }
+            }
+            if let Some(localization) = &d.localization {
+                row(
+                    t!("interface", "界面语言"),
+                    &format!("{}  {}", localization.tag, localization.name),
+                );
             }
             if let Some(file) = &d.file_type {
                 row(
