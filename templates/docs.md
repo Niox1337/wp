@@ -26,7 +26,9 @@ Read the page for a feature before using it. Every page is listed with its addre
 - [File Types](https://niox1337.github.io/winc-plugin-docs/docs/contributions/file-types/)
 - [Language Definitions](https://niox1337.github.io/winc-plugin-docs/docs/contributions/language-definitions/)
 - [File Icons](https://niox1337.github.io/winc-plugin-docs/docs/contributions/file-icons/)
+- [Interface Languages](https://niox1337.github.io/winc-plugin-docs/docs/contributions/interface-languages/)
 - [Language Servers](https://niox1337.github.io/winc-plugin-docs/docs/contributions/language-servers/)
+- [Debug Adapters](https://niox1337.github.io/winc-plugin-docs/docs/contributions/debuggers/)
 - [Formatters and Fixers](https://niox1337.github.io/winc-plugin-docs/docs/contributions/formatters/)
 - [Snippets](https://niox1337.github.io/winc-plugin-docs/docs/contributions/snippets/)
 - [Commands](https://niox1337.github.io/winc-plugin-docs/docs/contributions/commands/)
@@ -98,6 +100,9 @@ also rely on completion and checking from the schema, see
 | Field | Type | Required | Description |
 | ---- | ---- | ---- | ---- |
 | `$schema` | string | No | The address of the schema, used only by editors and ignored when read |
+| `manifestVersion` | number | No | The version of the manifest format, only `1` |
+| `type` | string | No | The type of the plugin, only `"declarative"` |
+| `license` | string | No | The license of the plugin |
 | `id` | string | Yes | The plugin identifier, see [Basic Fields](https://niox1337.github.io/winc-plugin-docs/docs/manifest/fields/) |
 | `name` | string | Yes | The display name |
 | `version` | string | Yes | A three-part semantic version |
@@ -130,7 +135,9 @@ main          { command, platforms?, documents?, completion?, binaries? }
 | `languages` | [File Types](https://niox1337.github.io/winc-plugin-docs/docs/contributions/file-types/) and [Language Definitions](https://niox1337.github.io/winc-plugin-docs/docs/contributions/language-definitions/) |
 | `grammarFragments` | [Language Definitions](https://niox1337.github.io/winc-plugin-docs/docs/contributions/language-definitions/) |
 | `fileIcons` | [File Icons](https://niox1337.github.io/winc-plugin-docs/docs/contributions/file-icons/) |
+| `localizations` | [Interface Languages](https://niox1337.github.io/winc-plugin-docs/docs/contributions/interface-languages/) |
 | `languageServers` | [Language Servers](https://niox1337.github.io/winc-plugin-docs/docs/contributions/language-servers/) |
+| `debuggers` | [Debug Adapters](https://niox1337.github.io/winc-plugin-docs/docs/contributions/debuggers/) |
 | `formatters` and `fixers` | [Formatters and Fixers](https://niox1337.github.io/winc-plugin-docs/docs/contributions/formatters/) |
 | `snippets` | [Snippets](https://niox1337.github.io/winc-plugin-docs/docs/contributions/snippets/) |
 | `keybindings` | [Keybindings](https://niox1337.github.io/winc-plugin-docs/docs/contributions/keybindings/) |
@@ -145,19 +152,24 @@ main          { command, platforms?, documents?, completion?, binaries? }
 ```text
 contributes
 ├── themes             [path]
-├── languages          [{ language, extensions?, fileNames?, editor? }]                    file types
+├── languages          [{ language, extensions?, fileNames?, editor?, folding? }]          file types
 │                      [{ id, name, extensions?, fileNames?, editor?, grammar?, extends?,   language definitions
 │                         lineComments?, blockComments?, nestedComments?, indentUnit?,
 │                         indentAfter?, singleQuotes?, backticks?, tripleQuotes?,
-│                         surround?, nameChars? }]
+│                         surround?, nameChars?, folding? }]
 │                      editor   { tabWidth?, insertSpaces?, wordWrap?, rulers?, formatOnSave? }
+│                      folding  { imports? }
 ├── grammarFragments   [path]
 ├── fileIcons          [{ icon, extensions?, fileNames? }]        at least one of extensions and fileNames
+├── localizations      [{ id, name, path }]
 ├── languageServers    [{ language, command, args?, env?, platforms?, localBin?, when? }]   starts programs
+├── debuggers          [{ type, language, command, args?, env?, port?, arguments?,         starts programs
+│                         program?, platforms?, localBin?, when? }]
 ├── formatters         [{ language, command, platforms?, localBin?, formatOnSave?, when? }] starts programs
 ├── fixers             [{ language, command, platforms?, localBin?, when? }]                starts programs
 ├── snippets           [{ language, path }]
-├── keybindings        [{ key, command | snippet, language?, platforms?, when? }]
+├── keybindings        [{ key, command | snippet | steps, language?, platforms?, when? }]
+│                      steps    [{ command } | { snippet }]
 ├── commands           [{ id, title, command, args?, cwd?, env?, shell?, in, stdin?,        starts programs
 │                         output?, save?, problemPattern?, runOnSave?, when?, platforms?,
 │                         confirm?, requires? }]
@@ -185,7 +197,7 @@ contributes
 when             { languages?, extensions?, fileNames?, projectFiles?, gitHosts?, settings?,
                    remote?, platforms? }
                  the when of a dialog row also has values
-                 the when of languageServers, formatters and fixers accepts only settings
+                 the when of languageServers, debuggers, formatters and fixers accepts only settings
 problemPattern   the name of a built-in or named pattern, or a pattern object below, or an array of at most 4 items
                  { regexp, file?, line?, column?, endLine?, endColumn?, severity?, message?, code? }
 ```
@@ -197,7 +209,7 @@ problemPattern   the name of a built-in or named pattern, or a pattern object be
 | `in` of a command | `terminal` `background` |
 | `stdin` of a command | `none` `selection` `document` |
 | `save` of a command | `none` `file` `all` |
-| `output` of a command | `notify` `replaceSelection` `insert` `replaceDocument` `newDocument` `clipboard` `open` `openFolder` `popup` |
+| `output` of a command | `notify` `replaceSelection` `replaceSelectionAndKeep` `insert` `replaceDocument` `newDocument` `clipboard` `open` `openFolder` `popup` |
 | `where` of a menu item | `file` `folder` `tab` `editor` `selection` `project` `commit` `change` `branch` `tag` `stash` `repository` |
 | `position` of a menu item | `start` `end` |
 | `where` of a button | `tabBar` `statusBar` `toolbar` |
