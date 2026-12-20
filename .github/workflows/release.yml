@@ -39,7 +39,6 @@ jobs:
           - winc-wp-linux-arm64
           - winc-wp-win32-x64
           - winc-wp-win32-arm64
-          - winc-wp
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -57,11 +56,33 @@ jobs:
       - name: Stage packages
         run: node npm/stage.mjs "${GITHUB_REF_NAME#v}" artifacts
       - run: npm install --global npm@11
-      - name: Stage on npm
-        run: npm stage publish ./npm/dist/${{ matrix.package }} --provenance --access public
+      - name: Publish on npm
+        run: npm publish ./npm/dist/${{ matrix.package }} --provenance --access public
+
+  publish-entry:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: wp-*
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Stage packages
+        run: node npm/stage.mjs "${GITHUB_REF_NAME#v}" artifacts
+      - run: npm install --global npm@11
+      - name: Publish on npm
+        run: npm publish ./npm/dist/winc-wp --provenance --access public
 
   release:
-    needs: publish
+    needs: publish-entry
     runs-on: ubuntu-latest
     permissions:
       contents: write
