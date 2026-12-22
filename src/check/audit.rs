@@ -99,6 +99,45 @@ fn describe(value: &Value, starts: &[Start], code: bool) -> Permission {
             .to_owned(),
             None,
         ),
+        Some("keys") => (
+            t!(
+                "Reading the keys typed in a text editor",
+                "读取在文本编辑区中键入的按键"
+            )
+            .to_owned(),
+            t!(
+                "Read the keys you type in the editor",
+                "读取在编辑区中键入的按键"
+            )
+            .to_owned(),
+            None,
+        ),
+        Some("commands") => (
+            t!(
+                "Running editor commands and typing keys into the editor",
+                "执行编辑器命令，向编辑区输入按键"
+            )
+            .to_owned(),
+            t!(
+                "Run editor commands and type keys into the editor",
+                "执行编辑器命令，向编辑区输入按键"
+            )
+            .to_owned(),
+            None,
+        ),
+        Some("projects") => (
+            t!(
+                "Listing the recent projects and the projects open in other windows, and opening them",
+                "列出最近的项目和其他窗口打开的项目，并打开它们"
+            )
+            .to_owned(),
+            t!(
+                "See your recent projects and the projects open in other windows, and open them",
+                "查看最近的项目和其他窗口打开的项目，并打开它们"
+            )
+            .to_owned(),
+            None,
+        ),
         _ => (
             t!(
                 "Unknown, Winc rejects a manifest with a permission it does not recognize",
@@ -109,7 +148,10 @@ fn describe(value: &Value, starts: &[Start], code: bool) -> Permission {
             None,
         ),
     };
-    let unused = matches!(kind, Some("file" | "edit")) && !code;
+    let unused = matches!(
+        kind,
+        Some("file" | "edit" | "keys" | "commands" | "projects")
+    ) && !code;
     Permission {
         value: value.clone(),
         allows,
@@ -117,8 +159,8 @@ fn describe(value: &Value, starts: &[Start], code: bool) -> Permission {
         narrower: if unused {
             Some(
                 t!(
-                    "Remove it, file and edit only apply to code plugins",
-                    "删除它，file 和 edit 只适用于代码插件"
+                    "Remove it, this permission only applies to code plugins",
+                    "删除它，这项权限只适用于代码插件"
                 )
                 .to_owned(),
             )
