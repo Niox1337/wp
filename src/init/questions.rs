@@ -8,8 +8,8 @@ use inquire::InquireError;
 use crate::git;
 use crate::lang::t;
 use crate::plugin::{
-    Bar, CODE_WINC, Code, Command, Declarative, FileType, Kind, LOCALIZATION_WINC, License,
-    Localization, Page, Plugin, Runtime, Tool, default_name, language_tag, registry_id,
+    Bar, CODE_WINC, Code, Command, Declarative, FileType, Kind, License, Localization, Page,
+    Plugin, Runtime, Tool, default_name, language_tag, localization_winc, registry_id,
 };
 use crate::{version, winc};
 
@@ -111,7 +111,10 @@ pub fn ask(asker: &mut Asker, winc_flag: Option<&Path>) -> Answer<Option<Plan>> 
     let (winc, detected) = if official {
         (official::WINC.to_owned(), false)
     } else {
-        let localization = matches!(&kind, Kind::Declarative(d) if d.localization.is_some());
+        let localization = match &kind {
+            Kind::Declarative(d) => d.localization.as_ref().map(|l| localization_winc(&l.tag)),
+            Kind::Code(_) => None,
+        };
         winc_range(code, localization, winc_flag)
     };
     let plugin = Plugin {
@@ -1007,16 +1010,16 @@ fn ask_shortcut(
 }
 
 /// The supported Winc versions: from the Winc program found by [`winc::find`] when there is
-/// one, and from [`LOCALIZATION_WINC`] for an interface language when that Winc is older. The
-/// second value tells whether it came from `winc --version`.
-fn winc_range(code: bool, localization: bool, flag: Option<&Path>) -> (String, bool) {
+/// one, and from `localization`, the first release for an interface language, when that Winc is
+/// older. The second value tells whether it came from `winc --version`.
+fn winc_range(code: bool, localization: Option<&str>, flag: Option<&Path>) -> (String, bool) {
     let installed = winc::find(flag)
         .ok()
         .and_then(|program| winc::version(&program))
-        .filter(|version| !localization || at_least(version, LOCALIZATION_WINC));
+        .filter(|version| localization.is_none_or(|minimum| at_least(version, minimum)));
     match installed {
         Some(version) => (format!(">={version}"), true),
-        None if localization => (format!(">={LOCALIZATION_WINC}"), false),
+        None if let Some(minimum) = localization => (format!(">={minimum}"), false),
         None if code => (CODE_WINC.to_owned(), false),
         None => (DECLARATIVE_WINC.to_owned(), false),
     }

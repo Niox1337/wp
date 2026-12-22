@@ -72,7 +72,17 @@ pub struct Localization {
 pub const LOCALIZATION_WINC: &str = "0.3.978";
 
 /// The interface languages built into Winc, which a plugin cannot provide.
-pub const BUILT_IN_LANGUAGES: [&str; 3] = ["en-US", "zh-CN", "zh-Hant"];
+pub const BUILT_IN_LANGUAGES: [&str; 2] = ["en-US", "zh-CN"];
+
+/// The first Winc release that loads the interface language `tag` from a plugin. Winc built in
+/// zh-Hant until 0.3.1030.
+pub fn localization_winc(tag: &str) -> &'static str {
+    if tag.eq_ignore_ascii_case("zh-Hant") {
+        "0.3.1030"
+    } else {
+        LOCALIZATION_WINC
+    }
+}
 
 /// `tag` as a normalized BCP 47 language tag, such as `pt_br` as `pt-BR`, or `None` when it is
 /// not one.
