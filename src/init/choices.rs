@@ -37,8 +37,8 @@ pub const START: Options = &[
     ),
     (
         "panel",
-        "A code plugin with a page in a bottom panel",
-        "代码插件，页面在底部面板中",
+        "A code plugin with a page in a side panel",
+        "代码插件，页面在侧面板中",
     ),
     (
         "other",
@@ -125,9 +125,19 @@ pub const PAGES: Options = &[
     ),
     ("sidebar", "A view in the sidebar", "侧边栏中的视图"),
     (
+        "section",
+        "A collapsible section below the file tree",
+        "文件树下方的折叠区",
+    ),
+    (
         "panel",
-        "A panel at the bottom of the window",
-        "窗口底部的面板",
+        "A panel at the right of the window",
+        "窗口右侧的面板",
+    ),
+    (
+        "dock",
+        "A tab in the terminal panel, opened from a button on the status bar",
+        "终端面板中的标签页：从状态栏的按钮打开",
     ),
     (
         "preview",

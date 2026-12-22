@@ -179,7 +179,11 @@ pub struct Code {
 pub enum Page {
     Tab,
     Sidebar,
+    /// A collapsible section below the file tree.
+    Section,
     Panel,
+    /// A tab in the terminal panel.
+    Dock,
     /// A live preview for documents of these languages.
     Preview(Vec<String>),
     /// A viewer for files whose names match these patterns.
@@ -404,7 +408,7 @@ impl Plugin {
                 if code.page.is_some() {
                     keys.insert("page.main".into(), json!(self.name));
                 }
-                if matches!(code.page, Some(Page::Tab)) {
+                if matches!(code.page, Some(Page::Tab | Page::Dock)) {
                     keys.insert("button.page".into(), json!(format!("Open {}", self.name)));
                 }
             }
@@ -705,8 +709,14 @@ impl Code {
                     entry.insert("where".into(), json!("sidebar"));
                     entry.insert("icon".into(), json!("winc:list"));
                 }
+                Page::Section => {
+                    entry.insert("where".into(), json!("section"));
+                }
                 Page::Panel => {
                     entry.insert("where".into(), json!("panel"));
+                }
+                Page::Dock => {
+                    entry.insert("where".into(), json!("dock"));
                 }
                 Page::Preview(languages) => {
                     entry.insert("where".into(), json!("preview"));
@@ -718,14 +728,19 @@ impl Code {
             }
             contributes.insert("pages".into(), json!([entry]));
         }
-        if matches!(self.page, Some(Page::Tab)) {
+        let button = match self.page {
+            Some(Page::Tab) => Some(("tabBar", "winc:layers")),
+            Some(Page::Dock) => Some(("statusBar", "winc:terminal")),
+            _ => None,
+        };
+        if let Some((place, icon)) = button {
             contributes.insert(
                 "buttons".into(),
                 json!([{
                     "command": format!("page:{id}.{PAGE_ID}"),
-                    "where": "tabBar",
+                    "where": place,
                     "title": "%button.page%",
-                    "icon": "winc:layers"
+                    "icon": icon
                 }]),
             );
         }

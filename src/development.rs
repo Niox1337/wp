@@ -385,9 +385,17 @@ fn code_use(code: &Code, name: &str) -> Vec<Step> {
             "Pick the plugin's list icon in the sidebar's view switcher to show the page.",
             "在侧边栏的视图切换器里选择插件的列表图标，显示页面。",
         )),
+        Some(Page::Section) => steps.push(step(
+            "Expand the plugin's section below the file tree in the file view of the sidebar.",
+            "在侧边栏的文件视图中，展开文件树下方的插件折叠区。",
+        )),
         Some(Page::Panel) => steps.push(step(
             "Click the plugin's button at the right end of the status bar to show the panel.",
             "点击状态栏右端的插件按钮，显示面板。",
+        )),
+        Some(Page::Dock) => steps.push(step(
+            "Click the plugin's terminal button on the status bar to open the page in the terminal panel.",
+            "点击状态栏上插件的终端按钮，在终端面板中打开页面。",
         )),
         Some(Page::Preview(languages)) => steps.push((
             format!(

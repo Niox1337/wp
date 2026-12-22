@@ -68,7 +68,7 @@ pub fn text() -> String {
                      --target TARGET       What a button, menu item or keybinding runs: a command id,\n\
                      \x20                     page:ID.PAGE, dialog:ID.DIALOG, main:ID.ACTION or a built-in command\n\
                      --where PLACE         toolbar, tabbar or statusbar for a button, a list of menus for a\n\
-                     \x20                     menu item, tab, sidebar or panel for a page\n\
+                     \x20                     menu item, tab, sidebar, section, panel or dock for a page\n\
                      --key KEYS            The keyboard shortcut of a keybinding or an action\n\
                      --language ID         The language of snippets, a formatter, a fixer, a server or file types\n\
                      --languages LIST      The languages to follow, complete, decorate or preview, or * for all\n\
@@ -93,7 +93,7 @@ pub fn text() -> String {
                      --target TARGET       按钮、菜单项或快捷键运行的目标：命令 ID、\n\
                      \x20                     page:ID.PAGE、dialog:ID.DIALOG、main:ID.ACTION 或内置命令\n\
                      --where PLACE         按钮用 toolbar、tabbar 或 statusbar，菜单项用菜单列表，\n\
-                     \x20                     页面用 tab、sidebar 或 panel\n\
+                     \x20                     页面用 tab、sidebar、section、panel 或 dock\n\
                      --key KEYS            快捷键条目或动作的按键组合\n\
                      --language ID         代码片段、格式化器、修复器、服务器或文件类型的语言\n\
                      --languages LIST      要跟踪、补全、装饰或预览的语言，* 表示所有语言\n\

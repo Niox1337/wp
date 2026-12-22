@@ -412,7 +412,11 @@ fn review_details(kind: &Kind, row: &impl Fn(&str, &str)) {
             let page = match &c.page {
                 Some(Page::Tab) => t!("tab", "标签页").to_owned(),
                 Some(Page::Sidebar) => t!("sidebar", "侧边栏").to_owned(),
-                Some(Page::Panel) => t!("bottom panel", "底部面板").to_owned(),
+                Some(Page::Section) => {
+                    t!("section below the file tree", "文件树下方的折叠区").to_owned()
+                }
+                Some(Page::Panel) => t!("side panel", "侧面板").to_owned(),
+                Some(Page::Dock) => t!("terminal panel tab", "终端面板标签页").to_owned(),
                 Some(Page::Preview(languages)) => {
                     tf!("preview ({})", "预览（{}）", languages.join(", "))
                 }

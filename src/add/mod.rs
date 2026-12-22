@@ -106,7 +106,7 @@ const WHATS: &[What] = &[
     any("dialog", "A dialog that gathers settings and inputs", "汇集设置和输入的对话框", declarative::dialog),
     any("problem-pattern", "A named pattern that finds problems in command output", "在命令输出中查找问题的命名模式", declarative::problem_pattern),
     any("requires", "A program the plugin needs on the machine", "插件需要机器上具备的程序", declarative::requires),
-    only_code("page", "A page in a tab, the sidebar or the bottom panel", "标签页、侧边栏或底部面板中的页面", code::page),
+    only_code("page", "A page in a tab, the sidebar, the file view, a side panel or the terminal panel", "标签页、侧边栏、文件视图、侧面板或终端面板中的页面", code::page),
     only_code("documents", "Follow open documents of some languages", "跟踪某些语言的已打开文档", code::documents),
     only_code("completion", "Add items to the completion list", "向补全列表添加条目", code::completion),
     only_code("action", "A shortcut that sends an action to the process", "向进程发送动作的快捷键", code::action),

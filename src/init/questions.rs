@@ -796,10 +796,12 @@ fn interface(
             PAGES,
             Some(match old_page {
                 Some(Page::Sidebar) => 1,
-                Some(Page::Panel) => 2,
-                Some(Page::Preview(_)) => 3,
-                Some(Page::Viewer(_)) => 4,
-                None if current.is_some() => 5,
+                Some(Page::Section) => 2,
+                Some(Page::Panel) => 3,
+                Some(Page::Dock) => 4,
+                Some(Page::Preview(_)) => 5,
+                Some(Page::Viewer(_)) => 6,
+                None if current.is_some() => 7,
                 _ => 0,
             }),
         )?
@@ -807,8 +809,10 @@ fn interface(
     let page = match position {
         0 => Some(Page::Tab),
         1 => Some(Page::Sidebar),
-        2 => Some(Page::Panel),
-        3 => Some(Page::Preview(asker.list(
+        2 => Some(Page::Section),
+        3 => Some(Page::Panel),
+        4 => Some(Page::Dock),
+        5 => Some(Page::Preview(asker.list(
             &Question {
                 initial: &match old_page {
                     Some(Page::Preview(list)) => list.join(", "),
@@ -822,7 +826,7 @@ fn interface(
             },
             language_or_any_item,
         )?)),
-        4 => Some(Page::Viewer(asker.list(
+        6 => Some(Page::Viewer(asker.list(
             &Question {
                 initial: &match old_page {
                     Some(Page::Viewer(list)) => list.join(", "),

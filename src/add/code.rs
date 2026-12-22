@@ -142,7 +142,7 @@ pub fn page(ctx: &mut Ctx) -> Answer<()> {
     let place = ctx.asker.choose(
         "where",
         t!("Where does the page go?", "页面放在哪里？"),
-        &PAGES[..3],
+        &PAGES[..5],
         Some(0),
     )?;
     let mut entry = Map::new();

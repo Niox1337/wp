@@ -177,7 +177,7 @@ const GROUPS: &[(&str, &str, Flags)] = &[
                 "用于 other：启动进程的命令行（默认值：.winc-bin 中的程序）",
             ),
             (
-                "--page tab|sidebar|panel|preview|viewer|none",
+                "--page tab|sidebar|section|panel|dock|preview|viewer|none",
                 "Where the page shows (default: tab)",
                 "页面的显示位置（默认值：tab）",
             ),
