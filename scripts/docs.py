@@ -96,7 +96,7 @@ def sentence(text):
 
 explain = []
 for form, meaning, shown in table("code-plugins/permissions.md", "## Kinds of permissions"):
-    kind = re.search(r'"(process|file|edit)"', form).group(1)
+    kind = re.search(r'"(process|file|edit|keys|commands|projects)"', form).group(1)
     suffix = next((f"-{word}" for word in ("all", "args", "command") if f'"{word}"' in form), "")
     explain.append(
         (
