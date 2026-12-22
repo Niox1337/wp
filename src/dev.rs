@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::args::{self, Args, Spec};
 use crate::build::{self, shown};
 use crate::lang::{t, tf};
+use crate::plugin::language_tag;
 use crate::project::{Kind, Project};
 use crate::screenshot::PID_FILE;
 use crate::{style, winc};
@@ -71,7 +72,8 @@ fn help() -> String {
                     \x20                --watch or --approve\n\
                     --from OLDER.zip With --as-user, install that older archive as approved first, then pick the\n\
                     \x20                new archive in the Add Plugin menu of that Winc to see the update\n\
-                    --locale TAG     The interface language of that Winc: auto, en-US, zh-CN or zh-Hant\n\
+                    --locale TAG     The interface language of that Winc: auto, en-US, zh-CN or the tag of a\n\
+                    \x20                language from a plugin, such as ja\n\
                     --theme NAME     The theme of that Winc: light, dark or the id of a built-in theme such as\n\
                     \x20                winc-night or sky",
                     "--approve        在该配置中授予插件的权限\n\
@@ -81,7 +83,7 @@ fn help() -> String {
                     \x20                一样显示。不能与 --watch 或 --approve 一起使用\n\
                     --from OLDER.zip 配合 --as-user 使用，先把这个旧归档安装为已批准，再在该 Winc 的「添加插件」菜单\n\
                     \x20                中选择新归档，查看更新\n\
-                    --locale TAG     该 Winc 的界面语言：auto、en-US、zh-CN 或 zh-Hant\n\
+                    --locale TAG     该 Winc 的界面语言：auto、en-US、zh-CN 或插件提供的语言标签，如 ja\n\
                     --theme NAME     该 Winc 的主题：light、dark，或内置主题的 id，例如 winc-night 或 sky"
                 ),
             ),
@@ -123,9 +125,6 @@ const LIGHT_THEMES: [&str; 8] = [
     "veil-snow",
     "veil-linen",
 ];
-
-/// The interface languages Winc offers, besides following the system with `auto`.
-const LOCALES: [&str; 4] = ["auto", "en-US", "zh-CN", "zh-Hant"];
 
 /// The extension of the sample file for common languages.
 const EXTENSIONS: &[(&str, &str)] = &[
@@ -495,14 +494,18 @@ fn report(
 fn appearance(args: &Args) -> Result<Vec<(&'static str, String)>, String> {
     let mut keys = Vec::new();
     if let Some(locale) = args.value("locale") {
-        if !LOCALES.contains(&locale) {
+        let tag = if locale == "auto" {
+            Some(locale.to_owned())
+        } else {
+            language_tag(locale)
+        };
+        let Some(tag) = tag else {
             return Err(tf!(
-                "\"{locale}\" is not a language, use {}",
-                "\"{locale}\" 不是语言，请使用 {}",
-                LOCALES.join(", ")
+                "\"{locale}\" is not a language, use auto or a BCP 47 tag such as en-US or ja",
+                "\"{locale}\" 不是语言，请使用 auto 或 BCP 47 标签，如 en-US 或 ja"
             ));
-        }
-        keys.push(("language", locale.to_owned()));
+        };
+        keys.push(("language", tag));
     }
     if let Some(theme) = args.value("theme") {
         if matches!(theme, "light" | "dark") {
