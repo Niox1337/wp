@@ -60,6 +60,7 @@ pub fn initialize(project: &Project, workspace: &Workspace) -> Value {
             "locale": "en-US",
             "settings": settings,
             "workspace": { "path": workspace.root.to_string_lossy(), "remote": null },
+            "folders": [],
             "capabilities": capabilities(),
         },
     })
@@ -201,7 +202,7 @@ impl Smoke<'_> {
             return Ok(());
         };
         let tab = self.next_number();
-        let mut params = json!({ "page": id, "tab": tab });
+        let mut params = json!({ "page": id, "tab": tab, "width": 800, "height": 600 });
         let mut source = None;
         let opens = strings(&entry["opens"]);
         let setup = if !opens.is_empty() {
@@ -300,17 +301,21 @@ impl Smoke<'_> {
         Ok(opened(document, path, &language, &text))
     }
 
-    /// Opens, changes and closes a sample document and asks for completion in it.
+    /// Opens, changes and closes a sample document and asks for completion and formatting in it.
     fn documents(&mut self) -> Result<(), Halt> {
         let manifest = self.project.manifest();
         let completion = manifest
             .pointer("/main/completion")
             .filter(|value| value.is_object());
-        let languages = strings(
+        let formats = strings(&manifest["main"]["formatting"]["languages"]);
+        let mut languages = strings(
             &completion.map_or(manifest["main"]["documents"].clone(), |value| {
                 value["languages"].clone()
             }),
         );
+        if languages.is_empty() {
+            languages = formats.clone();
+        }
         if languages.is_empty() {
             return Ok(());
         }
@@ -359,6 +364,26 @@ impl Smoke<'_> {
                 let (response, took) = smoke.call("winc/completion", params)?;
                 smoke.record(took);
                 Ok(completion_failure(&response))
+            })?;
+        }
+        if formats
+            .iter()
+            .any(|format| format == "*" || format == language)
+        {
+            let formats = t!(
+                "formatting answers with edits or null",
+                "格式化回答编辑或 null"
+            );
+            self.step(formats, |smoke| {
+                let params = json!({
+                    "document": document,
+                    "revision": 2,
+                    "language": language,
+                    "options": { "tabSize": 4, "insertSpaces": true },
+                });
+                let (response, took) = smoke.call("winc/format", params)?;
+                smoke.record(took);
+                Ok(format_failure(&response))
             })?;
         }
         self.step(t!("document is closed", "文档能关闭"), |smoke| {
@@ -775,6 +800,36 @@ fn completion_failure(response: &Value) -> Option<String> {
     Some(tf!(
         "items[{unnamed}] has no label",
         "items[{unnamed}] 没有 label"
+    ))
+}
+
+/// What is wrong with the answer to `winc/format`.
+fn format_failure(response: &Value) -> Option<String> {
+    if let Some(error) = response.get("error") {
+        return Some(tf!("answered with the error {error}", "回答了错误 {error}"));
+    }
+    let result = &response["result"];
+    if result.is_null() || result["edits"].is_null() {
+        return None;
+    }
+    let limit = capabilities()["limits"]["edits"].as_u64().unwrap_or(1000) as usize;
+    let edits = match result["edits"].as_array() {
+        Some(edits) if edits.len() <= limit => edits,
+        _ => {
+            return Some(tf!(
+                "the result is not null or an object whose edits holds at most {limit} edits: {}",
+                "结果不是 null，也不是 edits 中最多有 {limit} 项编辑的对象：{}",
+                compact(result)
+            ));
+        }
+    };
+    let position = |value: &Value| value["line"].is_u64() && value["column"].is_u64();
+    let wrong = edits.iter().position(|edit| {
+        !(position(&edit["start"]) && position(&edit["end"]) && edit["text"].is_string())
+    })?;
+    Some(tf!(
+        "edits[{wrong}] is not {{start, end, text}} with {{line, column}} positions",
+        "edits[{wrong}] 不是带有 {{line, column}} 位置的 {{start, end, text}}"
     ))
 }
 
