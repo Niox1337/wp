@@ -115,6 +115,10 @@ const WHATS: &[What] = &[
     only_code("file-page", "A page that opens files by name, like *.csv", "按文件名打开文件的页面，如 *.csv", code::file_page),
     only_code("terminal", "Run a program in a terminal tab", "在终端标签页中运行程序", code::terminal),
     only_code("edit", "Change documents through the editor", "通过编辑器修改文档", code::edit),
+    only_code("formatting", "Format documents of some languages in the process", "在进程中格式化某些语言的文档", code::formatting),
+    only_code("keys", "Read the keys typed in the editor", "读取在编辑区中键入的按键", code::keys),
+    only_code("commands", "Run editor commands and type Vim keys", "执行编辑器命令，输入 Vim 按键", code::commands),
+    only_code("projects", "List the recent projects and open them", "列出最近的项目并打开它们", code::projects),
 ];
 
 /// A change to `plugin.json`.

@@ -109,6 +109,42 @@ const EDIT: Hint = Hint {
     page: "code-plugins/edit-permission",
 };
 
+const FORMATTING: Hint = Hint {
+    features: &[],
+    methods: "winc/format {document, revision, language, options, range}: a request, answer it with {edits: [{start, end, text}]} or null",
+    methods_zh: "winc/format {document, revision, language, options, range}: 一个请求，用 {edits: [{start, end, text}]} 或 null 回答",
+    page: "code-plugins/formatting",
+};
+
+const KEYS: Hint = Hint {
+    features: &[],
+    methods: "winc/editorKey {document, key, code, modifiers}: a key was pressed in a text editor\n\
+              winc/getKeymap: a request, the keybindings and the Vim mappings",
+    methods_zh: "winc/editorKey {document, key, code, modifiers}: 在文本编辑区中按下了一个键\n\
+                 winc/getKeymap: 一个请求，返回快捷键和 Vim 映射",
+    page: "code-plugins/capabilities",
+};
+
+const COMMANDS: Hint = Hint {
+    features: &[],
+    methods: "winc/runCommand {command}: a request, runs an editor command such as toggleWordWrap, answered with {ran}\n\
+              winc/sendKeys {keys}: a request, types Vim keys such as dd into the current text editor",
+    methods_zh: "winc/runCommand {command}: 一个请求，执行 toggleWordWrap 等编辑器命令，返回 {ran}\n\
+                 winc/sendKeys {keys}: 一个请求，向当前文本编辑区输入 dd 等 Vim 按键",
+    page: "code-plugins/capabilities",
+};
+
+const PROJECTS: Hint = Hint {
+    features: &[],
+    methods: "winc/getProjects {watch}: a request, the recent projects and the projects open in other windows\n\
+              winc/projectsChanged {projects}: the list changed, sent while watch is on\n\
+              winc/openFolder {path or remote, newWindow}: a request, opens a listed project after a user action",
+    methods_zh: "winc/getProjects {watch}: 一个请求，返回最近的项目和其他窗口打开的项目\n\
+                 winc/projectsChanged {projects}: 列表已变化，watch 打开时发送\n\
+                 winc/openFolder {path or remote, newWindow}: 一个请求，在用户操作后打开列出的项目",
+    page: "code-plugins/capabilities",
+};
+
 /// Asks which languages to follow and tracks them. Returns whether one was added.
 fn follow(ctx: &mut Ctx, message: &str) -> Answer<bool> {
     let languages = ctx.asker.list(
@@ -188,6 +224,47 @@ pub fn completion(ctx: &mut Ctx) -> Answer<()> {
     ctx.set(&["main", "completion"], json!({ "languages": languages }));
     ctx.track(&languages);
     ctx.hint = Some(COMPLETION);
+    Ok(())
+}
+
+pub fn formatting(ctx: &mut Ctx) -> Answer<()> {
+    if ctx.manifest().pointer("/main/formatting").is_some() {
+        return fail(t!(
+            "main.formatting exists already, edit its languages in plugin.json.",
+            "main.formatting 已存在，请在 plugin.json 中编辑它的语言。"
+        ));
+    }
+    let languages = ctx.asker.list(
+        &Question {
+            default: Some("*"),
+            help: t!(
+                "language ids such as toml or python, or * for every language",
+                "语言 ID，如 toml 或 python，* 表示所有语言"
+            ),
+            ..Question::new("languages", t!("Languages to format", "要格式化的语言"))
+        },
+        language_or_any_item,
+    )?;
+    ctx.set(&["main", "formatting"], json!({ "languages": languages }));
+    ctx.hint = Some(FORMATTING);
+    Ok(())
+}
+
+pub fn keys(ctx: &mut Ctx) -> Answer<()> {
+    ctx.permit(json!("keys"));
+    ctx.hint = Some(KEYS);
+    Ok(())
+}
+
+pub fn commands(ctx: &mut Ctx) -> Answer<()> {
+    ctx.permit(json!("commands"));
+    ctx.hint = Some(COMMANDS);
+    Ok(())
+}
+
+pub fn projects(ctx: &mut Ctx) -> Answer<()> {
+    ctx.permit(json!("projects"));
+    ctx.hint = Some(PROJECTS);
     Ok(())
 }
 
