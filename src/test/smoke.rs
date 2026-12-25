@@ -58,6 +58,7 @@ pub fn initialize(project: &Project, workspace: &Workspace) -> Value {
             "version": WINC_VERSION,
             "plugin": project.id(),
             "locale": "en-US",
+            "window": 1,
             "settings": settings,
             "workspace": { "path": workspace.root.to_string_lossy(), "remote": null },
             "folders": [],

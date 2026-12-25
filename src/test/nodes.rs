@@ -315,8 +315,70 @@ impl Checker {
         for key in ["label", "placeholder", "alt", "caption"] {
             check(&tf!("the {key} length", "{key} 的长度"), chars(key), "text");
         }
+        if kind == "tree" {
+            let list = map.get("items").and_then(Value::as_array);
+            found.extend(tree_items(list.map_or(&[], Vec::as_slice)));
+        }
         found
     }
+}
+
+/// The problems of the items of a `tree` node, which Winc leaves out with their children: an id
+/// that is missing, empty, too long or repeated, a missing or too long text, and items beyond the
+/// limits on their number and depth.
+fn tree_items(items: &[Value]) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut ids = HashSet::new();
+    let mut count = 0;
+    let mut deepest = 0;
+    let mut stack: Vec<(&Value, usize, String)> = (items.iter().enumerate().rev())
+        .map(|(index, item)| (item, 1, format!("items[{index}]")))
+        .collect();
+    while let Some((item, depth, at)) = stack.pop() {
+        count += 1;
+        deepest = deepest.max(depth);
+        let id = item["id"].as_str();
+        let id_length = id.map(|id| id.chars().count());
+        if id_length.is_none_or(|length| length == 0) {
+            found.push(tf!(
+                "tree {at} has no id string",
+                "tree {at} 没有 id 字符串"
+            ));
+        } else if let Some(message) = over(
+            &tf!("the id length of {at}", "{at} 的 id 长度"),
+            id_length.unwrap_or(0),
+            "treeItemId",
+        ) {
+            found.push(message);
+        } else if let Some(id) = id
+            && !ids.insert(id)
+        {
+            found.push(tf!(
+                "tree {at} repeats the id \"{id}\"",
+                "tree {at} 重复了 id \"{id}\""
+            ));
+        }
+        match item["text"].as_str() {
+            None => found.push(tf!(
+                "tree {at} has no text string",
+                "tree {at} 没有 text 字符串"
+            )),
+            Some(text) => found.extend(over(
+                &tf!("the text length of {at}", "{at} 的 text 长度"),
+                text.chars().count(),
+                "treeItemText",
+            )),
+        }
+        let children = item["items"].as_array().map_or(&[][..], Vec::as_slice);
+        for (index, child) in children.iter().enumerate().rev() {
+            stack.push((child, depth + 1, format!("{at}.items[{index}]")));
+        }
+    }
+    let items = t!("the number of tree items", "tree 项的数量");
+    found.extend(over(items, count, "treeItems"));
+    let depth = t!("the depth of the tree", "tree 的层数");
+    found.extend(over(depth, deepest, "treeDepth"));
+    found
 }
 
 /// What a node of `kind` lacks of the fields its type requires.
@@ -384,6 +446,7 @@ fn required(map: &Map<String, Value>, kind: &str) -> Vec<String> {
             array("children").is_some(),
             t!("a children array", "children 数组"),
         ),
+        "tree" => need(array("items").is_some(), t!("an items array", "items 数组")),
         "box" => need(
             map.get("children").is_none_or(Value::is_array),
             t!("children to be an array", "children 是数组"),
