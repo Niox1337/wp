@@ -99,6 +99,10 @@ options and reports missing required flags.
 `wp add` adds one thing to a plugin that exists. It edits `plugin.json` in place and keeps its comments and
 layout, adds the texts to every locale file, and prints the handler code when the process needs some.
 
+`categories` in `plugin.json` names where the Plugins page of Winc lists the plugin. `wp init` picks them
+from what the plugin contains, `tools` when nothing else fits, and `wp add` adds the category of a new
+language, snippet file, formatter, theme or viewer. Winc 0.3.1030 and older ignore the member.
+
 The `winc` version range comes from the version of the Winc wp finds. Otherwise it is `>=0.3.601` for
 declarative plugins and `>=0.4.0`, the first release that loads code plugins, for code plugins. A code
 plugin never gets a range below `>=0.4.0`, even when the Winc wp finds is older.

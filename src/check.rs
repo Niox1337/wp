@@ -378,9 +378,10 @@ fn walk(folder: &Path, prefix: &str, out: &mut Vec<Entry>) {
     }
 }
 
-/// Whether `message` is the warning of an older Winc about a member that the registry requires.
+/// Whether `message` is the warning of an older Winc about a member that the registry requires
+/// or reads.
 fn required_by_registry(message: &str) -> bool {
-    ["manifestVersion", "type", "license"]
+    ["manifestVersion", "type", "license", "categories"]
         .iter()
         .any(|key| message.starts_with(&format!("unknown key \"{key}\" is ignored")))
 }

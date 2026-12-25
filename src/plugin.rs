@@ -372,6 +372,7 @@ impl Plugin {
         }
         root.insert("version".into(), json!("0.1.0"));
         root.insert("winc".into(), json!(self.winc));
+        root.insert("categories".into(), json!(self.categories()));
         let (permissions, main, contributes) = match &self.kind {
             Kind::Declarative(declarative) => {
                 (declarative.permissions(), None, declarative.contributes())
@@ -392,6 +393,37 @@ impl Plugin {
             root.insert("contributes".into(), Value::Object(contributes));
         }
         Value::Object(root)
+    }
+
+    /// The categories the Plugins page of Winc lists the plugin under, `tools` when no other one
+    /// fits.
+    fn categories(&self) -> Vec<&'static str> {
+        let mut found = Vec::new();
+        match &self.kind {
+            Kind::Declarative(declarative) => {
+                if declarative.language_server.is_some() || declarative.file_type.is_some() {
+                    found.push("languages");
+                }
+                if declarative.localization.is_some() {
+                    found.push("localizations");
+                }
+                if declarative.snippets.is_some() {
+                    found.push("snippets");
+                }
+                if declarative.formatter.is_some() {
+                    found.push("formatters");
+                }
+            }
+            Kind::Code(code) => {
+                if matches!(code.page, Some(Page::Preview(_) | Page::Viewer(_))) {
+                    found.push("viewers");
+                }
+            }
+        }
+        if found.is_empty() {
+            found.push("tools");
+        }
+        found
     }
 
     /// The English locale file. The manifest references its keys as `%key%`.

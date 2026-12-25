@@ -679,6 +679,11 @@ fn add(args: &Args, asker: &mut Asker, project: &Project) -> Answer<Done> {
         hint: None,
     };
     (what.run)(&mut ctx)?;
+    if let Some(category) = category(what.name)
+        && !ctx.items("/categories").iter().any(|item| item == category)
+    {
+        ctx.push(&["categories"], json!(category));
+    }
     let flags: Vec<&str> = SPEC.flags.iter().map(|(name, _)| *name).collect();
     ctx.asker.finish(&flags)?;
     let outputs = ctx.outputs().or_else(fail)?;
@@ -689,6 +694,18 @@ fn add(args: &Args, asker: &mut Asker, project: &Project) -> Answer<Done> {
         permissions: ctx.permissions,
         handler,
     })
+}
+
+/// The category of the Plugins page of Winc that the addition `name` belongs to.
+fn category(name: &str) -> Option<&'static str> {
+    match name {
+        "server" | "filetype" | "language" | "grammar" => Some("languages"),
+        "snippets" => Some("snippets"),
+        "formatter" | "fixer" | "formatting" => Some("formatters"),
+        "theme" | "icons" => Some("themes"),
+        "document-view" | "file-page" => Some("viewers"),
+        _ => None,
+    }
 }
 
 /// Writes every file.
