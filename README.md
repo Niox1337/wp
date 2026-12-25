@@ -100,7 +100,8 @@ options and reports missing required flags.
 layout, adds the texts to every locale file, and prints the handler code when the process needs some.
 
 The `winc` version range comes from the version of the Winc wp finds. Otherwise it is `>=0.3.601` for
-declarative plugins and `>=0.3.602`, the first release with the code plugin protocol, for code plugins.
+declarative plugins and `>=0.4.0`, the first release that loads code plugins, for code plugins. A code
+plugin never gets a range below `>=0.4.0`, even when the Winc wp finds is older.
 A compiled process lives in `.winc-bin/`, where Winc puts the prebuilt program it downloads from
 `main.binaries`, and `DEVELOPMENT.md` explains how to publish it.
 

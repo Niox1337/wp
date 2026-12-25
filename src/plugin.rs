@@ -9,9 +9,12 @@ pub use runtime::Runtime;
 /// The address of the manifest schema, which editors use for completion and checks.
 pub const SCHEMA_URL: &str = "https://winc.si/schema/plugin.schema.json";
 
-/// The Winc versions a code plugin supports when `winc --version` is unavailable: the first
-/// release with the code plugin protocol.
-pub const CODE_WINC: &str = ">=0.3.602";
+/// The first Winc release that loads code plugins.
+pub const CODE_FIRST: &str = "0.4.0";
+
+/// The Winc versions a code plugin supports when `winc --version` is unavailable or older than
+/// [`CODE_FIRST`].
+pub const CODE_WINC: &str = ">=0.4.0";
 
 /// Everything `wp init` asked about one plugin.
 pub struct Plugin {

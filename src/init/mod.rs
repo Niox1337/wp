@@ -295,7 +295,10 @@ fn summary(asker: &Asker, plan: &Plan, empty: bool, detected: bool, section: Opt
     } else if detected {
         t!("from winc --version", "来自 winc --version")
     } else {
-        t!("winc was not found", "没有找到 winc")
+        t!(
+            "winc was not found or is too old for this plugin",
+            "没有找到 winc，或它的版本对此插件来说太旧"
+        )
     };
     row(
         "winc",
