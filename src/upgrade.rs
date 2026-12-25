@@ -11,7 +11,7 @@ use crate::args::{self, Spec};
 use crate::check::notices::recognised;
 use crate::guide;
 use crate::lang::{t, tf};
-use crate::plugin::{CODE_WINC, SCHEMA_URL};
+use crate::plugin::{CODE_FIRST, CODE_WINC, SCHEMA_URL};
 use crate::project::{Kind, Project};
 use crate::steps::Steps;
 use crate::{edit, style, version};
@@ -33,11 +33,11 @@ fn help() -> String {
             t!(
                 "Adds the members of plugin.json that Winc Registry needs when they are missing ($schema,\n\
                  manifestVersion, type and license, which is read from LICENSE), raises the winc range of a\n\
-                 code plugin to the first Winc with the code plugin protocol, and refreshes the agent guides\n\
-                 that have the <!-- wp:guide --> lines. Every change is printed first and written only after\n\
+                 code plugin to the first Winc that loads code plugins, and refreshes the agent guides that\n\
+                 have the <!-- wp:guide --> lines. Every change is printed first and written only after\n\
                  you agree.",
                 "在 plugin.json 缺少 Winc Registry 所需的字段时添加它们（$schema、manifestVersion、type 和\n\
-                 license，license 从 LICENSE 读取），把代码插件的 winc 范围提升到第一个支持代码插件协议\n\
+                 license，license 从 LICENSE 读取），把代码插件的 winc 范围提升到第一个能加载代码插件\n\
                  的 Winc，并更新带有 <!-- wp:guide --> 行的编程 agent 指南。每项改动都会先打印出来，\n\
                  在你同意后才写入。"
             ),
@@ -64,11 +64,20 @@ fn license(project: &Project) -> Option<&'static str> {
     recognised(&text).first().copied()
 }
 
-/// Whether `range` admits a Winc older than the first one with the code plugin protocol.
+/// Whether `range` admits a Winc older than [`CODE_FIRST`], the first one that loads code plugins.
 fn admits_older(range: &str) -> bool {
-    let first = version::parse(CODE_WINC.trim_start_matches(">="))
-        .unwrap_or_else(|_| Version::new(0, 0, 0));
-    let before = Version::new(first.major, first.minor, first.patch.saturating_sub(1));
+    let Ok(first) = version::parse(CODE_FIRST) else {
+        return false;
+    };
+    let before = if first.patch > 0 {
+        Version::new(first.major, first.minor, first.patch - 1)
+    } else if first.minor > 0 {
+        Version::new(first.major, first.minor - 1, u64::MAX)
+    } else if first.major > 0 {
+        Version::new(first.major - 1, u64::MAX, u64::MAX)
+    } else {
+        return false;
+    };
     VersionReq::parse(range).is_ok_and(|req| req.matches(&before))
 }
 
@@ -126,8 +135,8 @@ fn upgrade(folder: Option<&Path>, steps: &mut Steps) -> Result<Value, String> {
             "winc",
             json!(CODE_WINC),
             tf!(
-                "raise \"winc\" from \"{range}\" to \"{CODE_WINC}\", the first Winc with the code plugin protocol",
-                "把 \"winc\" 从 \"{range}\" 提升到 \"{CODE_WINC}\"，这是第一个支持代码插件协议的 Winc"
+                "raise \"winc\" from \"{range}\" to \"{CODE_WINC}\", the first Winc that loads code plugins",
+                "把 \"winc\" 从 \"{range}\" 提升到 \"{CODE_WINC}\"，这是第一个能加载代码插件的 Winc"
             ),
         ));
     }
