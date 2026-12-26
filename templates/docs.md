@@ -36,6 +36,7 @@ Read the page for a feature before using it. Every page is listed with its addre
 - [Keybindings](https://niox1337.github.io/winc-plugin-docs/docs/contributions/keybindings/)
 - [Menus](https://niox1337.github.io/winc-plugin-docs/docs/contributions/menus/)
 - [Buttons](https://niox1337.github.io/winc-plugin-docs/docs/contributions/buttons/)
+- [Quick Open Sources](https://niox1337.github.io/winc-plugin-docs/docs/contributions/quick-open/)
 - [Settings](https://niox1337.github.io/winc-plugin-docs/docs/contributions/settings/)
 - [Discovering Values](https://niox1337.github.io/winc-plugin-docs/docs/contributions/discover/)
 - [Runtime Inputs](https://niox1337.github.io/winc-plugin-docs/docs/contributions/inputs/)
@@ -73,6 +74,7 @@ Read the page for a feature before using it. Every page is listed with its addre
 - [Edit Permission and Diffs](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/edit-permission/)
 - [Document Views and Previews](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/document-views/)
 - [Document View Messages](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/document-views-protocol/)
+- [Canvas](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/canvas/)
 - [Completion](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/completion/)
 - [Formatting](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/formatting/)
 - [Colors and Change Markers](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/decorations/)
@@ -109,6 +111,7 @@ also rely on completion and checking from the schema, see
 | `version` | string | Yes | A three-part semantic version |
 | `winc` | string | Yes | The range of Winc versions required |
 | `description` | string | No | A one-line description |
+| `categories` | array | No | The categories in the plugin list, see [Basic Fields](https://niox1337.github.io/winc-plugin-docs/docs/manifest/fields/#categories) |
 | `platforms` | array | No | The supported platforms, see [Platforms and Per-Platform Values](https://niox1337.github.io/winc-plugin-docs/docs/manifest/platforms/) |
 | `permissions` | array | No | See [Permissions](https://niox1337.github.io/winc-plugin-docs/docs/manifest/permissions/) |
 | `requires` | array | No | See [Required Programs](https://niox1337.github.io/winc-plugin-docs/docs/manifest/requires/) |
@@ -117,12 +120,14 @@ also rely on completion and checking from the schema, see
 | `contributes` | object | No | The contributions, see below |
 
 ```text
-permissions   "process" | "file" | "edit" | "keys" | "commands" | "projects" | { kind, command?, args?, scope? }
+permissions   "process" | "file" | "edit" | "keys" | "commands" | "projects" | "terminals" | { kind, command?, args?, scope? }
               kind     "process" | "file" | "edit"
               scope    "workspace" | "all", used only for file permissions
 requires      [{ program, fallback?, message?, url?, install? }]
 platforms     ["macos" | "linux" | "windows"]
-main          { command, platforms?, documents?, completion?, formatting?, worktrees?, messages?, binaries? }
+categories    ["languages" | "localizations" | "themes" | "snippets" | "formatters" | "debuggers"
+               | "source-control" | "viewers" | "databases" | "ai" | "tools"]
+main          { command, platforms?, documents?, documentPatterns?, completion?, formatting?, worktrees?, messages?, binaries? }
               completion   { languages?, triggerCharacters?, transform? }
               formatting   { languages }
               binaries     { "<platform>-<architecture>": { url, sha256, size } }
@@ -146,6 +151,7 @@ main          { command, platforms?, documents?, completion?, formatting?, workt
 | `commands` | [Commands](https://niox1337.github.io/winc-plugin-docs/docs/contributions/commands/) |
 | `menus` | [Menus](https://niox1337.github.io/winc-plugin-docs/docs/contributions/menus/) |
 | `buttons` | [Buttons](https://niox1337.github.io/winc-plugin-docs/docs/contributions/buttons/) |
+| `pickerProviders` | [Quick Open Sources](https://niox1337.github.io/winc-plugin-docs/docs/contributions/quick-open/) |
 | `settings` | [Settings](https://niox1337.github.io/winc-plugin-docs/docs/contributions/settings/) |
 | `inputs` | [Runtime Inputs](https://niox1337.github.io/winc-plugin-docs/docs/contributions/inputs/) |
 | `dialogs` | [Dialogs](https://niox1337.github.io/winc-plugin-docs/docs/contributions/dialogs/) |
@@ -164,9 +170,14 @@ contributes
 ├── grammarFragments   [path]
 ├── fileIcons          [{ icon, extensions?, fileNames? }]        at least one of extensions and fileNames
 ├── localizations      [{ id, name, path }]
-├── languageServers    [{ language, command, args?, env?, platforms?, localBin?, when? }]   starts programs
-├── debuggers          [{ type, language, command, args?, env?, port?, arguments?,         starts programs
-│                         program?, platforms?, localBin?, when? }]
+├── languageServers    [{ language | languages, command, args?, env?, platforms?,       starts programs
+│                         localBin?, when?, auto?, versionArgs?, settingsSection?,
+│                         initializationOptions?, settings?, rootMarkers?, install?,
+│                         features?, tools?, npmPackage?, companion? }]
+├── debuggers          [{ type, language | languages, command | commands, args?,         starts programs
+│                         env?, port?, arguments?, commonArguments?, envFormat?, program?,
+│                         interpreter?, rootMarkers?, importPathVariable?, nativePrograms?,
+│                         install?, platforms?, localBin?, when? }]
 ├── formatters         [{ language, command, platforms?, localBin?, formatOnSave?, when? }] starts programs
 ├── fixers             [{ language, command, platforms?, localBin?, when? }]                starts programs
 ├── snippets           [{ language, path }]
@@ -179,9 +190,13 @@ contributes
 │                      output   the name of a destination, or { to, path?, language?, title? }
 ├── menus              [{ command, where, title?, icon?, position?, when? }]
 ├── buttons            [{ command, where, title, icon?, when? }]
+├── pickerProviders    [{ id, title, trigger?, mode?, command, accept }]                    starts programs
+│                      command  { command, args?, cwd?, env?, shell?, platforms? }
+│                      accept   { command, args?, cwd?, env?, shell?, in?, stdin?, output?, save?,
+│                                 problemPattern?, platforms?, confirm?, requires? }
 ├── settings           [{ key, title, description?, type, default?, placeholder?, multiline?,
 │                         extensions?, options?, optionLabels?, min?, max?, integer?,
-│                         pattern?, patternMessage?, flag?, offFlag?, discover? }]
+│                         pattern?, patternMessage?, flag?, offFlag?, discover?, page?, when? }]
 ├── inputs             [{ key, title, description?, type, default?, required?, remember?,
 │                         placeholder?, pattern?, patternMessage?, min?, max?, integer?,
 │                         options?, optionLabels?, extensions?, flag?, offFlag?, discover? }]
@@ -199,7 +214,7 @@ contributes
 when             { languages?, extensions?, fileNames?, projectFiles?, gitHosts?, settings?,
                    remote?, platforms? }
                  the when of a dialog row also has values
-                 the when of languageServers, debuggers, formatters and fixers accepts only settings
+                 the when of settings, languageServers, debuggers, formatters and fixers accepts only settings
 problemPattern   the name of a built-in or named pattern, or a pattern object below, or an array of at most 4 items
                  { regexp, file?, line?, column?, endLine?, endColumn?, severity?, message?, code? }
 ```
@@ -209,7 +224,7 @@ problemPattern   the name of a built-in or named pattern, or a pattern object be
 | Field | Values |
 | ---- | ---- |
 | `in` of a command | `terminal` `background` |
-| `stdin` of a command | `none` `selection` `document` |
+| `stdin` of a command | `none` `selection` `document` `selectionJson` `codeBlockJson` |
 | `save` of a command | `none` `file` `all` |
 | `output` of a command | `notify` `replaceSelection` `replaceSelectionAndKeep` `insert` `replaceDocument` `newDocument` `clipboard` `open` `openFolder` `popup` |
 | `where` of a menu item | `file` `folder` `tab` `editor` `selection` `project` `commit` `change` `branch` `tag` `stash` `repository` |
@@ -218,6 +233,7 @@ problemPattern   the name of a built-in or named pattern, or a pattern object be
 | `type` of a setting | `string` `boolean` `number` `choice` `flags` `file` `folder` `secret` |
 | `type` of an input | `text` `number` `boolean` `choice` `flags` `file` `folder` `saveFile` `secret` |
 | `browse` of `discover` | `file` `folder` |
+| `mode` of a Quick Open source | `load` `query` |
 | `action` of a dialog footer button | `apply` |
 | `where` of a page | `tab` `sidebar` `section` `panel` `dock` `preview` |
 | `language` of a snippet file | A language identifier, or `*` for all languages |
