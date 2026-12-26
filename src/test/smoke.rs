@@ -317,22 +317,33 @@ impl Smoke<'_> {
         if languages.is_empty() {
             languages = formats.clone();
         }
-        if languages.is_empty() {
+        let patterns = strings(&manifest["main"]["documentPatterns"]);
+        if languages.is_empty() && patterns.is_empty() {
             return Ok(());
         }
         let transform = completion.is_some_and(|value| value["transform"] == true);
-        let language = if languages[0] == "*" {
-            "plaintext"
-        } else {
-            &languages[0]
-        };
+        let language = languages
+            .first()
+            .filter(|language| *language != "*")
+            .map_or("plaintext", String::as_str);
         let document = self.next_number();
         let changed = t!("document is opened and changed", "文档能打开并修改");
+        let path = if patterns.is_empty() {
+            Value::Null
+        } else {
+            match self.workspace.sample(&patterns) {
+                Ok(path) => path.to_string_lossy().into(),
+                Err(error) => {
+                    self.report.add(changed, Some(error));
+                    return Ok(());
+                }
+            }
+        };
         self.step(changed, |smoke| {
             let started = Instant::now();
             smoke.session.notify(
                 "winc/documentOpened",
-                opened(document, Value::Null, language, "sample text\n"),
+                opened(document, path.clone(), language, "sample text\n"),
             )?;
             let change = json!({
                 "start": { "line": 1, "column": 1 },
@@ -400,7 +411,7 @@ impl Smoke<'_> {
             t!("handles a document of 2.5 MB", "能处理 2.5 MB 的文档"),
             |smoke| {
                 let text = "sample text\n".repeat(LARGE_LINES);
-                let params = opened(large, Value::Null, language, &text);
+                let params = opened(large, path, language, &text);
                 smoke.session.notify("winc/documentOpened", params)?;
                 smoke.call("winc/unknown", json!({}))?;
                 smoke

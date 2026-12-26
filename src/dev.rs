@@ -712,10 +712,18 @@ fn sample_names(manifest: &Value) -> Vec<String> {
         names.extend(strings(page.pointer("/preview/patterns")));
         names.extend(strings(page.get("opens")));
     }
-    for key in ["snippets", "formatters", "fixers", "languageServers"] {
+    names.extend(strings(manifest.pointer("/main/documentPatterns")));
+    for key in [
+        "snippets",
+        "formatters",
+        "fixers",
+        "languageServers",
+        "debuggers",
+    ] {
         for item in list(key) {
             let language = item.get("language").and_then(Value::as_str);
             languages.extend(language.map(str::to_owned));
+            languages.extend(strings(item.get("languages")));
         }
     }
     let mut declared: Vec<String> = Vec::new();

@@ -236,7 +236,7 @@ fn servers(report: &mut Report, project: &Project) {
         let name = tf!(
             "language server {program} for {} answers initialize and exits after shutdown",
             "{} 的语言服务器 {program} 能回答 initialize，并在 shutdown 后退出",
-            entry["language"].as_str().unwrap_or_default()
+            languages(entry).join(", ")
         );
         let Some(path) = find_program(program, &tests, &bins) else {
             report.skip(name, tf!("{program} is not installed", "{program} 未安装"));
@@ -270,6 +270,14 @@ fn with_settings(project: &Project, text: &str) -> String {
         let key = setting["key"].as_str().unwrap_or_default();
         text.replace(&format!("${{setting:{key}}}"), &value)
     })
+}
+
+/// The languages of a language server, from `language` or `languages`.
+fn languages(entry: &Value) -> Vec<String> {
+    let one = entry["language"].as_str().map(str::to_owned);
+    one.into_iter()
+        .chain(strings(&entry["languages"]))
+        .collect()
 }
 
 pub fn strings(value: &Value) -> Vec<String> {
