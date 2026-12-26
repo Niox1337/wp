@@ -142,6 +142,19 @@ fn describe(value: &Value, starts: &[Start], code: bool, debugs: bool) -> Permis
             .to_owned(),
             None,
         ),
+        Some("terminals") => (
+            t!(
+                "Reading the titles and running programs of the terminal tabs, and pasting text into them",
+                "读取终端标签的标题和正在运行的程序，并向其中粘贴文字"
+            )
+            .to_owned(),
+            t!(
+                "See the open terminals and paste text into them",
+                "查看打开的终端，并向其中粘贴文字"
+            )
+            .to_owned(),
+            None,
+        ),
         _ => (
             t!(
                 "Unknown, Winc rejects a manifest with a permission it does not recognize",
@@ -154,7 +167,7 @@ fn describe(value: &Value, starts: &[Start], code: bool, debugs: bool) -> Permis
     };
     let unused = matches!(
         kind,
-        Some("file" | "edit" | "keys" | "commands" | "projects")
+        Some("file" | "edit" | "keys" | "commands" | "projects" | "terminals")
     ) && !code;
     Permission {
         value: value.clone(),
