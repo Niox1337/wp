@@ -146,7 +146,8 @@ impl Checker {
     fn id(&mut self, map: &Map<String, Value>, kind: &str, at: &str) {
         let flag = |key: &str| map.get(key) == Some(&Value::Bool(true));
         let needed = match kind {
-            "button" | "checkbox" | "select" | "slider" | "play" | "input" | "documentView" => true,
+            "button" | "checkbox" | "select" | "slider" | "play" | "input" | "documentView"
+            | "canvas" => true,
             "code" => flag("editable"),
             "link" => !map.contains_key("url"),
             "box" => flag("click") || flag("activate") || flag("drop"),
@@ -445,6 +446,17 @@ fn required(map: &Map<String, Value>, kind: &str) -> Vec<String> {
         "tabs" => need(
             array("children").is_some(),
             t!("a children array", "children 数组"),
+        ),
+        "canvas" => need(
+            map.get("version").and_then(Value::as_u64) == Some(1)
+                && array("formats").is_some_and(|formats| {
+                    formats.iter().all(Value::is_string)
+                        && (formats.iter()).any(|name| name == "rgbaFile" || name == "rgbaBase64")
+                }),
+            t!(
+                "version 1 and formats with rgbaFile or rgbaBase64",
+                "version 为 1，且 formats 包含 rgbaFile 或 rgbaBase64"
+            ),
         ),
         "tree" => need(array("items").is_some(), t!("an items array", "items 数组")),
         "box" => need(

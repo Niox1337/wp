@@ -20,7 +20,7 @@ pub const EXIT_GRACE: Duration = Duration::from_secs(2);
 /// How long the idle CPU time is measured.
 const IDLE: Duration = Duration::from_secs(1);
 /// The Winc version reported to the process.
-const WINC_VERSION: &str = "0.3.601";
+const WINC_VERSION: &str = "0.4.0";
 /// The lines of the large document sent to a process that follows documents, about 2.5 MB.
 const LARGE_LINES: usize = 208_000;
 
