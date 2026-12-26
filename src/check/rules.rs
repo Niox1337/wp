@@ -56,6 +56,10 @@ const TRANSLATED: &[&str] = &[
     "confirm",
     "message",
     "label",
+    "installMessage",
+    "missing",
+    "unusable",
+    "packageMissing",
 ];
 
 /// The folders that can hold Python packages shipped with a plugin.
