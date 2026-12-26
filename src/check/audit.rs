@@ -31,6 +31,9 @@ struct Start {
     program: String,
     /// The arguments, when a permission with `args` can cover this start.
     args: Option<Vec<String>>,
+    /// Whether the plugin works without the program: one that installs a language server, or one
+    /// of several commands that a debugger tries.
+    optional: bool,
 }
 
 /// Characters that make a command line more than one program.
@@ -40,20 +43,21 @@ pub fn permissions(project: &Project) -> Vec<Permission> {
     let manifest = project.manifest();
     let starts = starts(manifest);
     let code = project.kind() == crate::project::Kind::Code;
+    let debugs = entries(manifest, "debuggers").next().is_some();
     let listed: &[Value] = manifest
         .get("permissions")
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice);
     listed
         .iter()
-        .map(|value| describe(value, &starts, code))
+        .map(|value| describe(value, &starts, code, debugs))
         .collect()
 }
 
-fn describe(value: &Value, starts: &[Start], code: bool) -> Permission {
+fn describe(value: &Value, starts: &[Start], code: bool, debugs: bool) -> Permission {
     let kind = value.as_str().or_else(|| value.get("kind")?.as_str());
     let (allows, dialog, narrower) = match kind {
-        Some("process") => process(value, starts),
+        Some("process") => process(value, starts, debugs),
         Some("file") if value.get("scope").and_then(Value::as_str) == Some("all") => (
             t!(
                 "Reading and writing every file the user can reach, on this machine and on the workspace host",
@@ -170,10 +174,12 @@ fn describe(value: &Value, starts: &[Start], code: bool) -> Permission {
     }
 }
 
-fn process(value: &Value, starts: &[Start]) -> (String, String, Option<String>) {
+/// Describes a `process` permission. A manifest that `debugs` keeps the form without a program,
+/// which Winc requires for every debugger.
+fn process(value: &Value, starts: &[Start], debugs: bool) -> (String, String, Option<String>) {
     let Some(program) = value.get("command").and_then(Value::as_str) else {
         let plain: Vec<&str> = starts.iter().map(|start| start.program.as_str()).collect();
-        let named = !plain.is_empty() && plain.iter().all(|program| is_name(program));
+        let named = !debugs && !plain.is_empty() && plain.iter().all(|program| is_name(program));
         let narrower = named.then(|| {
             let mut programs: Vec<&str> = plain;
             programs.sort_unstable();
@@ -267,7 +273,18 @@ fn process(value: &Value, starts: &[Start]) -> (String, String, Option<String>) 
 /// The programs the manifest starts that are named plainly, sorted, with the plugin folder
 /// written as `<plugin folder>`.
 pub fn programs(project: &Project) -> Vec<String> {
-    let mut programs: Vec<String> = starts(project.manifest())
+    plain(starts(project.manifest()))
+}
+
+/// Like `programs`, without the ones the plugin works without.
+pub fn needed_programs(project: &Project) -> Vec<String> {
+    let mut starts = starts(project.manifest());
+    starts.retain(|start| !start.optional);
+    plain(starts)
+}
+
+fn plain(starts: Vec<Start>) -> Vec<String> {
+    let mut programs: Vec<String> = starts
         .into_iter()
         .map(|start| start.program.replace("${plugin:dir}", "<plugin folder>"))
         .filter(|program| !program.is_empty())
@@ -277,57 +294,79 @@ pub fn programs(project: &Project) -> Vec<String> {
     programs
 }
 
-/// Every program the manifest starts, from commands, language servers, formatters, fixers and
-/// the process of a code plugin.
+/// The entries of `contributes.<key>`.
+fn entries<'a>(manifest: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    manifest["contributes"][key]
+        .as_array()
+        .into_iter()
+        .flatten()
+}
+
+/// Every program the manifest starts, from commands, Quick Open sources, discovered options,
+/// language servers and their installation, debuggers, formatters, fixers and the process of a
+/// code plugin.
 fn starts(manifest: &Value) -> Vec<Start> {
     let mut starts = Vec::new();
-    let contributes = |key: &str| {
-        manifest
-            .pointer(&format!("/contributes/{key}"))
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
+    let line = |line: &str, optional| Start {
+        program: single(line),
+        args: None,
+        optional,
     };
-    for command in contributes("commands") {
-        let direct = command.get("shell") == Some(&Value::Bool(false));
-        let args: Vec<String> = command
-            .get("args")
-            .and_then(Value::as_array)
+    let pickers = entries(manifest, "pickerProviders");
+    let discovered = entries(manifest, "settings").chain(entries(manifest, "inputs"));
+    let commands = entries(manifest, "commands")
+        .chain(pickers.flat_map(|picker| [&picker["command"], &picker["accept"]]))
+        .chain(discovered.map(|option| &option["discover"]["command"]));
+    for command in commands {
+        let direct = command["shell"] == false;
+        let args: Vec<String> = command["args"]
+            .as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
             .map(str::to_owned)
             .collect();
-        for line in variants(command.get("command")) {
+        for text in variants(command.get("command")) {
             starts.push(if direct {
                 Start {
-                    program: line.to_owned(),
+                    program: text.to_owned(),
                     args: Some(args.clone()),
+                    optional: false,
                 }
             } else {
-                Start {
-                    program: single(line),
-                    args: None,
-                }
+                line(text, false)
             });
         }
     }
-    for key in ["languageServers", "formatters", "fixers"] {
-        for entry in contributes(key) {
-            for line in variants(entry.get("command")) {
-                starts.push(Start {
-                    program: single(line),
-                    args: None,
-                });
-            }
+    for key in ["languageServers", "debuggers", "formatters", "fixers"] {
+        for entry in entries(manifest, key) {
+            let lines = variants(entry.get("command"));
+            starts.extend(lines.into_iter().map(|text| line(text, false)));
         }
     }
-    for line in variants(manifest.pointer("/main/command")) {
-        let mut words = line.split_whitespace();
+    for server in entries(manifest, "languageServers") {
+        let installs = server["install"].as_array().into_iter().flatten();
+        let lines = installs.filter_map(|install| install["command"].as_str());
+        starts.extend(lines.map(|text| line(text, true)));
+    }
+    for debugger in entries(manifest, "debuggers") {
+        let lists: Vec<&Value> = match &debugger["commands"] {
+            Value::Object(systems) => systems.values().collect(),
+            list => vec![list],
+        };
+        for list in lists {
+            let lines = list.as_array().map_or(&[][..], Vec::as_slice);
+            let texts = lines.iter().filter_map(Value::as_str);
+            starts.extend(texts.map(|text| line(text, lines.len() > 1)));
+        }
+    }
+    for text in variants(manifest.pointer("/main/command")) {
+        let mut words = text.split_whitespace();
         let program = words.next().unwrap_or_default().to_owned();
         starts.push(Start {
             program,
             args: Some(words.map(str::to_owned).collect()),
+            optional: false,
         });
     }
     starts

@@ -20,7 +20,7 @@ use crate::lang::{self, t, tf};
 use crate::project::Project;
 use crate::{ci, style, winc};
 
-pub use audit::{Permission, programs};
+pub use audit::{Permission, needed_programs, programs};
 
 pub const SPEC: Spec = Spec {
     usage: "wp check [FOLDER] [--ci]",

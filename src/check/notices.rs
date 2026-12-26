@@ -7,7 +7,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::rules::{PYTHON_VENDORS, ignored};
-use super::{Ctx, Level, Report, programs, walk};
+use super::{Ctx, Level, Report, needed_programs, walk};
 use crate::lang::{t, tf};
 
 const PUBLISH: &str = "usage/publish/#checks-before-publishing";
@@ -200,13 +200,13 @@ fn vendored(ctx: &Ctx, report: &mut Report) {
     }
 }
 
-/// Checks that the README names every program the manifest starts and the platforms the
+/// Checks that the README names every program the plugin needs and the platforms the
 /// manifest limits the plugin to.
 fn readme(ctx: &Ctx, report: &mut Report) {
     let Some(text) = ctx.read("README.md") else {
         return;
     };
-    for program in programs(ctx.project)
+    for program in needed_programs(ctx.project)
         .iter()
         .filter(|program| !program.contains("<plugin folder>"))
     {
