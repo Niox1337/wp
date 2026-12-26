@@ -635,12 +635,16 @@ fn permissions(manifest: &Value) -> Vec<Value> {
             }
             (Some("file"), _) => (0, json!("file")),
             (Some("edit"), _) => (2, json!("edit")),
-            (Some("process"), None) => (3, json!("process")),
+            (Some("keys"), _) => (3, json!("keys")),
+            (Some("commands"), _) => (4, json!("commands")),
+            (Some("projects"), _) => (5, json!("projects")),
+            (Some("terminals"), _) => (6, json!("terminals")),
+            (Some("process"), None) => (7, json!("process")),
             (Some("process"), Some(command)) if args.is_empty() && !command.contains('/') => {
-                (4, json!({ "kind": "process", "command": command }))
+                (8, json!({ "kind": "process", "command": command }))
             }
             (Some("process"), Some(command)) => (
-                5,
+                9,
                 json!({ "kind": "process", "command": command, "args": args }),
             ),
             _ => continue,
