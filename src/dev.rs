@@ -614,7 +614,8 @@ fn create_dir(dir: &Path, private: bool) -> Result<(), String> {
         .map_err(|error| format!("{}: {error}", dir.display()))
 }
 
-/// The permissions of the manifest as Winc stores them: sorted and without duplicates.
+/// The permissions of the manifest as Winc stores them: sorted and without duplicates, the
+/// approval to start the main process last.
 fn permissions(manifest: &Value) -> Vec<Value> {
     let items = manifest.get("permissions").and_then(Value::as_array);
     // The sort key follows the order of Winc's permission kinds.
@@ -658,7 +659,74 @@ fn permissions(manifest: &Value) -> Vec<Value> {
     }
     found.sort_by(|a, b| (a.0, &a.1, &a.2).cmp(&(b.0, &b.1, &b.2)));
     found.dedup_by(|a, b| (a.0, &a.1, &a.2) == (b.0, &b.1, &b.2));
-    found.into_iter().map(|(.., value)| value).collect()
+    found
+        .into_iter()
+        .map(|(.., value)| value)
+        .chain(manifest.get("main").map(|main| activation(manifest, main)))
+        .collect()
+}
+
+/// The approval to start the process `main` of the manifest. Its signature lists the command of
+/// each platform and what starts the process, as compact JSON with sorted keys and lists.
+fn activation(manifest: &Value, main: &Value) -> Value {
+    let sorted = |value: &Value| {
+        let items = value.as_array().into_iter().flatten();
+        let mut items: Vec<&str> = items.filter_map(Value::as_str).collect();
+        items.sort_unstable();
+        items.dedup();
+        json!(items)
+    };
+    let platforms = [&main["platforms"], &manifest["platforms"]]
+        .into_iter()
+        .find_map(Value::as_array);
+    let command = &main["command"];
+    let commands: Map<String, Value> = ["linux", "macos", "windows"]
+        .into_iter()
+        .filter(|name| platforms.is_none_or(|list| list.iter().any(|each| each == name)))
+        .filter_map(|name| {
+            let line = match command {
+                Value::Object(map) => map.get(name).or_else(|| map.get("default"))?,
+                line => line,
+            };
+            Some((name.to_owned(), line.clone()))
+        })
+        .collect();
+    let mut signature = json!({ "commands": commands, "documents": sorted(&main["documents"]) });
+    if let Some(patterns) = main.get("documentPatterns") {
+        signature["documentPatterns"] = sorted(patterns);
+    }
+    if let Some(completion) = main.get("completion") {
+        signature["completion"] = json!({
+            "languages": sorted(&completion["languages"]),
+            "transform": completion["transform"] == true,
+            "triggerCharacters": sorted(&completion["triggerCharacters"]),
+        });
+    }
+    if let Some(formatting) = main.get("formatting") {
+        signature["formatting"] = json!({ "languages": sorted(&formatting["languages"]) });
+    }
+    for key in ["worktrees", "messages"] {
+        if main[key] == true {
+            signature[key] = json!(true);
+        }
+    }
+    let pages = manifest["contributes"]["pages"].as_array();
+    for page in pages.into_iter().flatten() {
+        let Some(id) = page["id"].as_str() else {
+            continue;
+        };
+        if let Some(opens) = page.get("opens") {
+            signature["pages"][id]["opens"] = sorted(opens);
+        }
+        if let Some(preview) = page.get("preview") {
+            signature["pages"][id]["preview"] = json!({
+                "languages": sorted(&preview["languages"]),
+                "patterns": sorted(&preview["patterns"]),
+            });
+        }
+    }
+    signature.sort_all_objects();
+    json!({ "kind": "codeActivation", "signature": signature.to_string() })
 }
 
 /// The project to open: the plugin's test project when it has one, otherwise a folder of sample
