@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::session::{Session, describe};
 use super::watch::Watch;
-use super::{Budget, Report, Workspace, capabilities, diff, measure, nodes};
+use super::{Budget, Report, Workspace, capabilities, declared, diff, measure, nodes};
 use crate::lang::{t, tf};
 use crate::project::Project;
 
@@ -39,10 +39,7 @@ enum Seen {
 
 /// The `winc/initialize` notification for a plugin in `workspace`.
 pub fn initialize(project: &Project, workspace: &Workspace) -> Value {
-    let settings: serde_json::Map<String, Value> = project.manifest()["settings"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let settings: serde_json::Map<String, Value> = declared::contributions(project, "settings")
         .filter(|setting| setting["type"] != "secret")
         .filter_map(|setting| {
             Some((
