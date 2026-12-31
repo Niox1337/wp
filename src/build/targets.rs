@@ -244,25 +244,26 @@ fn rust(folder: &Path, os: &str, arch: &str, file: &str) -> Result<PathBuf, Stri
         _ => format!("{arch}-pc-windows-msvc"),
     };
     let zig = native.replace("windows-msvc", "windows-gnullvm");
-    let zigbuild = runs("zig")
-        && Command::new("cargo")
-            .args(["zigbuild", "--version"])
-            .output()
-            .is_ok_and(|output| output.status.success());
     // Only Linux needs another linker for its other architecture.
     let links = std::env::consts::OS == os && (os != "linux" || std::env::consts::ARCH == arch);
-    let hint = if links {
-        tf!(
-            "run rustup target add {native}",
-            "请运行 rustup target add {native}"
-        )
-    } else {
-        tf!(
-            "needs zig, cargo-zigbuild and rustup target add {zig}",
-            "需要 zig、cargo-zigbuild 和 rustup target add {zig}"
-        )
-    };
-    let mut failure = hint.clone();
+    let has_zig = runs("zig");
+    let has_zigbuild = Command::new("cargo")
+        .args(["zigbuild", "--version"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    let zigbuild = has_zig && has_zigbuild;
+    let mut missing = Vec::new();
+    if !links && !has_zig {
+        missing.push("zig".to_owned());
+    }
+    if !links && !has_zigbuild {
+        missing.push("cargo-zigbuild".to_owned());
+    }
+    let wanted = if links { &native } else { &zig };
+    if !installed.lines().any(|line| line == wanted) {
+        missing.push(format!("rustup target add {wanted}"));
+    }
+    let mut failure = tf!("needs {}", "需要 {}", missing.join(" + "));
     for (triple, subcommand) in [(&native, "build"), (&zig, "zigbuild")] {
         if (subcommand == "zigbuild" && !zigbuild) || !installed.lines().any(|line| line == triple)
         {
@@ -278,9 +279,7 @@ fn rust(folder: &Path, os: &str, arch: &str, file: &str) -> Result<PathBuf, Stri
                     .join("release")
                     .join(file));
             }
-            Err(error) if subcommand == "build" && !links => {
-                failure = tf!("{error}, {hint}", "{error}，{hint}");
-            }
+            Err(_) if subcommand == "build" && !links => {}
             Err(error) => failure = error,
         }
     }
