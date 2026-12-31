@@ -8,9 +8,9 @@ use crate::args::Args;
 use crate::check::{self, Level, Permission};
 use crate::git::Repo;
 use crate::lang::{t, tf};
-use crate::project::Project;
+use crate::project::{Kind, Project};
 use crate::steps::Steps;
-use crate::{test, version};
+use crate::{release, test, version};
 
 use super::toml_text::{credit, quoted, set, settled};
 use super::{
@@ -81,6 +81,23 @@ pub fn run(context: &Context, args: &Args, steps: &mut Steps) -> Result<Value, S
         head,
         official,
     } = pinned(context)?;
+    if project.kind() == Kind::Code {
+        let binaries = project.manifest()["main"]["binaries"].as_object();
+        let keys: Vec<String> = binaries
+            .into_iter()
+            .flat_map(|map| map.keys().cloned())
+            .collect();
+        let gaps = release::gaps(&release::systems(project), &keys);
+        if !gaps.is_empty() {
+            return Err(tf!(
+                "Winc Registry needs a program for arm64 and x64 of every system in main.platforms, and \
+                 main.binaries has none for {}. Add them with wp release",
+                "对 main.platforms 中的每个系统，Winc Registry 都要求提供 arm64 和 x64 的程序，而 \
+                 main.binaries 中缺少 {}。请用 wp release 补齐",
+                gaps.join(", ")
+            ));
+        }
+    }
     let registered = contents(repo, file)?;
     let (text, before) = match &registered {
         Some(text) => (
