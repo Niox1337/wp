@@ -248,7 +248,7 @@ fn rust(folder: &Path, os: &str, arch: &str, file: &str) -> Result<PathBuf, Stri
     let links = std::env::consts::OS == os && (os != "linux" || std::env::consts::ARCH == arch);
     let has_zig = runs("zig");
     let has_zigbuild = Command::new("cargo")
-        .args(["zigbuild", "--version"])
+        .args(["zigbuild", "--help"])
         .output()
         .is_ok_and(|output| output.status.success());
     let zigbuild = has_zig && has_zigbuild;
