@@ -365,6 +365,20 @@ fn open_pull_request(
                     json!({ "ref": format!("refs/heads/{branch}"), "sha": commit }),
                 )
                 .map(drop)
+                .map_err(|error| {
+                    // GitHub answers 404 when the token may not bring new workflow files into the fork.
+                    if !error.contains("404") {
+                        return error;
+                    }
+                    tf!(
+                        "GitHub refused the new branch in {fork}. The fork is probably behind {REGISTRY} and gh may \
+                         not add its workflow changes. Open https://github.com/{fork}, choose \"Sync fork\" and run \
+                         wp publish again. gh auth refresh -s workflow also solves it\n  {error}",
+                        "GitHub 拒绝在 {fork} 创建新分支。这个 fork 很可能落后于 {REGISTRY}，而 gh 无权加入其中的\
+                         工作流改动。请打开 https://github.com/{fork}，点击 \"Sync fork\"，再重新运行 \
+                         wp publish。运行 gh auth refresh -s workflow 也能解决\n  {error}"
+                    )
+                })
             },
         )?;
         url = steps.run(t!("open the pull request", "创建 PR"), &[], false, || {
