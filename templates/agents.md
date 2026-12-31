@@ -103,10 +103,11 @@ asks, and pass `--yes` to them only when the author says so, because it skips th
 It installs the plugin folder exactly as it is at a pinned commit. Publish only when the author asks.
 
 1. `wp release plugins/<name>` raises the version in every manifest, adds the `CHANGELOG.md` heading, runs
-   check and test, packages a prebuilt program per platform with its checksum in `main.binaries`, commits,
-   tags, pushes and creates the GitHub release. Never replace a published archive.
+   check and test, commits, tags and pushes. For a compiled process it waits for GitHub Actions to build
+   the programs, packages one per platform with its checksum in `main.binaries` and creates the GitHub
+   release. Never replace a published archive.
 2. `wp publish plugins/<name>` writes `plugins/<id>.toml` for the registry from the manifest and the GitHub
-   repository and opens the pull request. Maintainers review it before it is listed.
+   repository and opens the pull request, or updates the open one. Maintainers review it before it is listed.
 
 Without the registry, `wp pack plugins/<name>` writes a ZIP that users install with "Choose ZIP Archive".
 "Install from Git URL" finds plugins only at the root of a repository or one folder below it, so it does not

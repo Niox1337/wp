@@ -160,7 +160,8 @@ pub fn publish(plugin: &Plugin, directory: &str) -> String {
     if built {
         text.push_str(&format!(
             "Users get the process as a prebuilt program, so publish it first:\n\n\
-             1. Build `{program}` for each platform you support. Put each build at the root of a \
+             1. Build `{program}` with GitHub Actions for arm64 and x64 of each system you support, \
+             which the registry requires. `wp release` does this step and the next one. Put each build at the root of a \
              ZIP archive, keeping the executable bit on macOS and Linux, and upload the archives \
              to a GitHub release.\n\
              2. Add `binaries` to `main` in `plugin.json`, one entry per archive with its \

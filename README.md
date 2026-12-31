@@ -126,7 +126,7 @@ build = "make release"
 output = "out/my-plugin"
 ```
 
-`--all-targets` cross-compiles where the toolchain can and lists the platforms that need CI.
+`--all-targets` cross-compiles where the toolchain can, for trying the plugin on other systems.
 
 ## wp check
 
@@ -175,10 +175,19 @@ a user does, with the approval dialog. `--locale` and `--theme` pick the languag
 ## wp release and wp publish
 
 `wp release` raises the version in `plugin.json`, the process manifest and `CHANGELOG.md`, runs check and
-test, packages a prebuilt program for each platform into an archive with its checksum in `main.binaries`,
-commits, tags and pushes, and creates the GitHub release. `wp publish` fills in the registration file
-from the manifest and the GitHub repository and opens the pull request in the Winc Registry, or updates
-an existing registration. Its flags also deprecate, unlist or transfer a plugin, and `--status` shows the
+test, commits, tags and pushes. For a compiled process it first pushes the new version, waits for GitHub
+Actions to build the programs, packages one for each platform into an archive with its checksum in
+`main.binaries`, and creates the GitHub release. A repository without a workflow that uploads artifacts gets
+one. A workflow of your own has to start on push and upload one file per platform, named `macos-arm64`,
+`macos-x64`, `linux-arm64`, `linux-x64`, `windows-arm64.exe` and `windows-x64.exe`. When a release stops
+before its tag, `--version` with the same version continues it.
+
+`wp publish` fills in the registration file from the manifest and the GitHub repository and opens the pull
+request in the Winc Registry with a link to the run that built the programs. It updates the pull request
+when one for the plugin is still open. `--run URL` names the run when another workflow made the release.
+
+Both check the committed files against the current schemas and rules of the registry and stop when it would
+reject them. The flags of `wp publish` also deprecate, unlist or transfer a plugin, and `--status` shows the
 checks and reviews of the pull request. Both show every step and ask before it leaves the machine, and `--dry-run`
 only prints them.
 

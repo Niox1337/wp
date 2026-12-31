@@ -1,0 +1,71 @@
+name: Programs of {{folder}}
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.file }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+@@if macos-arm64
+          - { file: macos-arm64, os: macos-latest }
+@@end
+@@if macos-x64
+          - { file: macos-x64, os: macos-15-intel }
+@@end
+@@if linux-arm64
+          - { file: linux-arm64, os: ubuntu-24.04-arm }
+@@end
+@@if linux-x64
+          - { file: linux-x64, os: ubuntu-latest }
+@@end
+@@if windows-arm64
+          - { file: windows-arm64.exe, os: windows-11-arm }
+@@end
+@@if windows-x64
+          - { file: windows-x64.exe, os: windows-latest }
+@@end
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+@@if deno
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+@@end
+@@if go
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+@@end
+@@if rust
+      - uses: dtolnay/rust-toolchain@stable
+@@end
+@@if zig
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+@@end
+      - name: Build the program
+        shell: bash
+        run: |
+          npm install -g winc-wp
+          program="$(wp build --json "plugins/{{folder}}" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).program')"
+          mkdir -p "dist/{{folder}}"
+          cp "$program" "dist/{{folder}}/${{ matrix.file }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: dist
+          if-no-files-found: error

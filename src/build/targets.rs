@@ -79,10 +79,10 @@ pub fn run(project: &Project, args: &Args) -> ExitCode {
         println!(
             "\n  {}\n",
             style::dim(t!(
-                "wp release takes the programs from .winc-bin/targets when --artifacts is not given. Put programs\n  \
-                 built on other machines or GitHub runners there, named after the key.",
-                "没有给出 --artifacts 时，wp release 会从 .winc-bin/targets 中取用程序。在其他机器或\n  \
-                 GitHub runner 上构建的程序也可以放进去，以平台标识命名。"
+                "These programs are for trying the plugin on other systems. wp release takes the ones that GitHub\n  \
+                 Actions builds, which is where Winc Registry wants them from.",
+                "这些程序用于在其他系统上试用插件。wp release 会使用 GitHub Actions 构建的程序，因为\n  \
+                 Winc Registry 要求程序来自那里。"
             ))
         );
     }

@@ -48,14 +48,14 @@ fn help() -> String {
                     \x20               .winc-bin/targets/<key>. Go builds through GOOS and GOARCH, Zig through\n\
                     \x20               -Dtarget, CMake through zig cc, Rust through cargo build --target or cargo\n\
                     \x20               zigbuild. wp installs nothing. It lists the keys it could not build with the\n\
-                    \x20               reason and the GitHub runner that can. wp release uses that folder when\n\
-                    \x20               --artifacts is not given.",
+                    \x20               reason and the GitHub runner that can. wp release takes its programs from\n\
+                    \x20               GitHub Actions instead.",
                     "--all-targets   为工具链能够触达的每个平台标识（macos-arm64、macos-x64、linux-arm64、linux-x64、\n\
                     \x20               windows-arm64、windows-x64）构建程序，输出到 .winc-bin/targets/<标识>。Go 通过\n\
                     \x20               GOOS 和 GOARCH 构建，Zig 通过 -Dtarget，CMake 通过 zig cc，Rust 通过\n\
                     \x20               cargo build --target 或 cargo zigbuild。wp 不会安装任何东西。无法构建的标识会连同\n\
-                    \x20               原因，以及能构建它的 GitHub runner 一起列出。没有给出 --artifacts 时，wp release\n\
-                    \x20               会使用该目录。"
+                    \x20               原因，以及能构建它的 GitHub runner 一起列出。wp release 不使用这些程序，\n\
+                    \x20               而是使用 GitHub Actions 构建的程序。"
                 ),
             ),
             (

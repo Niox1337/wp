@@ -1,5 +1,6 @@
 //! `wp release`: prepares a new version of a plugin in its own repository.
 
+mod actions;
 pub mod archive;
 
 use std::cmp::Ordering;
@@ -16,9 +17,9 @@ use crate::build::{self, shown};
 use crate::check::{self, Level};
 use crate::git::{Repo, capture, gh};
 use crate::lang::{t, tf};
-use crate::project::{Project, strip_jsonc};
+use crate::project::{Kind, Project, strip_jsonc};
 use crate::steps::Steps;
-use crate::{edit, style, test, version};
+use crate::{edit, registry, style, test, version};
 
 pub const SPEC: Spec = Spec {
     usage: "wp release [FOLDER] [--version X.Y.Z | --bump patch|minor|major] [--artifacts DIR] \
@@ -48,33 +49,40 @@ fn help() -> String {
                 t!(
                     "Needs a clean working tree on the default branch. Writes the version into plugin.json,\n\
                      Cargo.toml and package.json, adds a CHANGELOG.md section, and runs wp check and wp test. For a\n\
-                     compiled process it packs one archive per platform and fills in main.binaries. Then it commits,\n\
-                     tags and asks before it pushes and creates the GitHub release. It stops in the official\n\
-                     plugins repository, which has no tag or release per plugin.",
+                     compiled process it then commits, pushes and waits for GitHub Actions to build the programs, which\n\
+                     is where Winc Registry wants them from. Without a workflow that uploads artifacts it writes\n\
+                     one. It packs one archive per platform and fills in main.binaries. Then it commits, tags,\n\
+                     pushes and creates the GitHub release, and asks before each push and before the release. It\n\
+                     stops when Winc Registry would reject the version, and in the official plugins repository,\n\
+                     which has no tag or release per plugin.",
                     "要求工作区干净，并且位于默认分支。把版本写入 plugin.json、Cargo.toml 和 package.json，\n\
-                     在 CHANGELOG.md 里添加新的一节，并运行 wp check 和 wp test。编译型进程会为每个平台\n\
-                     打包一个归档，并填写 main.binaries。然后提交并打标签，在推送和创建 GitHub release\n\
-                     之前先询问你。在官方插件仓库中会直接停止，因为那里的插件没有各自的标签和 release。"
+                     在 CHANGELOG.md 里添加新的一节，并运行 wp check 和 wp test。对于编译型进程，接着会\n\
+                     提交、推送，并等待 GitHub Actions 构建程序，因为 Winc Registry 要求程序来自那里。\n\
+                     仓库没有上传 artifact 的工作流时会写入一个。之后为每个平台打包一个归档，填写\n\
+                     main.binaries，再提交、打标签、推送并创建 GitHub release。每次推送和创建 release\n\
+                     之前都会询问你。如果 Winc Registry 会拒绝这个版本，或者位于官方插件仓库（那里的插件\n\
+                     没有各自的标签和 release），会直接停止。"
                 ),
             ),
             (
                 t!("Flags", "本命令的选项"),
                 t!(
-                    "--version X.Y.Z            The version to release\n\
+                    "--version X.Y.Z            The version to release. The current one continues a release that stopped\n\
+                     \x20                          before its tag\n\
                      --bump patch|minor|major   Raise the current version (default: patch)\n\
-                     --artifacts DIR            Programs built on other machines, one file per platform key, such\n\
-                     \x20                          as macos-arm64 or windows-x64.exe (default: .winc-bin/targets when\n\
-                     \x20                          it exists, which wp build --all-targets fills)\n\
-                     --platforms KEYS           The platform keys to release, separated by commas (default: those\n\
-                     \x20                          in main.binaries, otherwise all that the plugin supports)\n\
+                     --artifacts DIR            Programs to pack instead of those of GitHub Actions, one file per\n\
+                     \x20                          platform key, such as macos-arm64 or windows-x64.exe. Winc Registry\n\
+                     \x20                          accepts them only when a workflow built them\n\
+                     --platforms KEYS           The platform keys to release, separated by commas (default: all\n\
+                     \x20                          that the plugin supports)\n\
                      --dry-run                  Print the steps without carrying them out",
-                    "--version X.Y.Z            要发布的版本\n\
+                    "--version X.Y.Z            要发布的版本。给出当前版本时，继续一次在打标签之前中断的发布\n\
                      --bump patch|minor|major   在当前版本上提升（默认值：patch）\n\
-                     --artifacts DIR            在其他机器上构建的程序，每个平台标识一个文件，例如\n\
-                     \x20                          macos-arm64 或 windows-x64.exe（默认值：.winc-bin/targets\n\
-                     \x20                          存在时用它，wp build --all-targets 会填充该目录）\n\
-                     --platforms KEYS           要发布的平台标识，用逗号分隔（默认值：main.binaries 里的\n\
-                     \x20                          平台标识，没有时用插件支持的全部平台标识）\n\
+                     --artifacts DIR            不用 GitHub Actions 的程序，改用此目录中的程序打包，每个平台\n\
+                     \x20                          标识一个文件，例如 macos-arm64 或 windows-x64.exe。只有由\n\
+                     \x20                          工作流构建的程序才会被 Winc Registry 接受\n\
+                     --platforms KEYS           要发布的平台标识，用逗号分隔（默认值：插件支持的\n\
+                     \x20                          全部平台标识）\n\
                      --dry-run                  只打印步骤，不执行"
                 ),
             ),
@@ -94,8 +102,8 @@ struct Target {
     key: String,
     /// The file name inside the archive.
     program: String,
-    /// The program to pack. `None` for the program that `wp build` makes on this machine.
-    from: Option<PathBuf>,
+    /// The program to pack.
+    from: PathBuf,
 }
 
 /// An archive that was written.
@@ -141,7 +149,9 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
             shown(&project.folder)
         ),
     );
+    registry::placed(&repo)?;
     ensure_ready(&repo)?;
+    let source = registry::source(&repo)?;
     let old = project.version().to_owned();
     let new = next_version(args, &project)?.to_string();
     let tag = format!("{id}-v{new}");
@@ -157,28 +167,25 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
     } else {
         Vec::new()
     };
-    let targets = targets(args, &project, &keys, steps)?;
-    if compiled {
+    if project.kind() == Kind::Code {
+        let given: Vec<&str> = keys.iter().map(String::as_str).collect();
         let systems = match args.value("platforms") {
             Some(_) => systems_of(&keys),
-            None => systems(&project),
+            None => registry::systems(project.manifest()),
         };
-        let gaps = gaps(&systems, &keys);
+        let gaps = registry::gaps(&systems, &given);
         if !gaps.is_empty() {
-            steps.say(&format!(
-                "  {}",
-                style::accent(&tf!(
-                    "Winc Registry will not accept this version, it also needs {}.",
-                    "Winc Registry 不会接受这个版本，它还需要 {}。",
-                    gaps.join(", ")
-                ))
+            return Err(tf!(
+                "Winc Registry needs prebuilt programs for arm64 and x64 of every system the plugin supports, and \
+                 this release has none for {}",
+                "对插件支持的每个系统，Winc Registry 都要求提供 arm64 和 x64 的预编译程序，而这次发布缺少 {}",
+                gaps.join(", ")
             ));
         }
     }
-    let (owner, name) = if compiled {
-        repo.origin()?
-    } else {
-        Default::default()
+    let given = match args.value("artifacts") {
+        Some(folder) if compiled => Some(artifacts(Path::new(folder), &keys)?),
+        _ => None,
     };
     let archives: Vec<String> = keys
         .iter()
@@ -238,6 +245,13 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
         false,
         || {
             let existing = fs::read_to_string(&changelog).ok();
+            let heading = format!("## {new}");
+            if old == new
+                && (existing.iter().flat_map(|text| text.lines()))
+                    .any(|line| line.trim() == heading)
+            {
+                return Ok(());
+            }
             write(
                 &changelog,
                 &edit::add_section(existing.as_deref(), &new, &subjects),
@@ -300,8 +314,96 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
         ))
     })?;
 
+    let message = format!("release: {id} {new}");
+    let default = repo.default_branch()?;
+    let lock = (cargo.as_ref())
+        .and_then(|cargo| cargo.lock.as_ref())
+        .filter(|lock| !lock.starts_with(&project.folder));
     let mut packed: Vec<Packed> = Vec::new();
+    let mut notes = message.clone();
     if compiled {
+        let programs = match given {
+            Some(programs) => programs,
+            None => {
+                let workflow = actions::workflow(&project, &repo, &keys);
+                if let Some((file, text)) = &workflow {
+                    steps.run(
+                        &tf!(
+                            "write {file}, which builds the programs",
+                            "写入用于构建程序的 {file}"
+                        ),
+                        &[],
+                        false,
+                        || {
+                            let path = repo.top.join(file);
+                            fs::create_dir_all(repo.top.join(".github/workflows"))
+                                .map_err(|error| format!("{file}: {error}"))?;
+                            write(&path, text)
+                        },
+                    )?;
+                }
+                let extra: Vec<String> = (lock.map(|lock| lock.to_string_lossy().into_owned()))
+                    .into_iter()
+                    .chain(workflow.map(|(file, _)| file))
+                    .collect();
+                let planned: serde_json::Map<String, Value> = (keys.iter().zip(&archives))
+                    .map(|(key, archive)| {
+                        let url = address(&source.repository, &tag, archive);
+                        let entry = json!({ "url": url, "sha256": "0".repeat(64), "size": 1 });
+                        (key.clone(), entry)
+                    })
+                    .collect();
+                let commit = commit(steps, &repo, &message, &extra)?;
+                if let Some(commit) = &commit {
+                    registry::review(&repo, commit, &source, Some(Value::Object(planned)))
+                        .map_err(|error| resumable(&error, &new))?;
+                }
+                steps.run(
+                    t!("push the commit to origin", "把提交推送到 origin"),
+                    &[format!("git push origin {default}")],
+                    true,
+                    || repo.git(&["push", "origin", &default]).map(drop),
+                )?;
+                steps.say(&format!(
+                    "  {}",
+                    style::dim(t!(
+                        "GitHub Actions builds the programs, which takes a few minutes.",
+                        "正在由 GitHub Actions 构建程序，需要几分钟。"
+                    ))
+                ));
+                let made = steps.run(
+                    t!(
+                        "download the programs that GitHub Actions built from this commit",
+                        "下载 GitHub Actions 从这个提交构建的程序"
+                    ),
+                    &[],
+                    false,
+                    || {
+                        let commit = commit.as_deref().unwrap_or_default();
+                        actions::programs(&project, &repo, &source.repository, commit, &keys)
+                            .map_err(|error| resumable(&error, &new))
+                    },
+                )?;
+                let (run, programs) = made.unwrap_or_default();
+                notes = format!("release: programs of {id} {new}\n\nBuilt by {run}");
+                programs
+            }
+        };
+        let mut targets = Vec::new();
+        for (key, from) in keys.iter().zip(programs) {
+            let os = archive::platform(key);
+            let program = program(&project, os).ok_or_else(|| {
+                tf!(
+                    "main.command has no program in .winc-bin/ for {os}",
+                    "main.command 里没有 {os} 在 .winc-bin/ 中的程序"
+                )
+            })?;
+            targets.push(Target {
+                key: key.clone(),
+                program,
+                from,
+            });
+        }
         let out = project
             .folder
             .join(".winc-bin")
@@ -315,7 +417,7 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
             ),
             &archives,
             false,
-            || pack(&project, &targets, &out, &(&owner, &name), &tag, &new),
+            || pack(&project, &targets, &out, &source.repository, &tag, &new),
         )?;
         packed = made.unwrap_or_default();
         let binaries: serde_json::Map<String, Value> = (packed.iter())
@@ -346,26 +448,16 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
         )?;
     }
 
-    let message = format!("release: {id} {new}");
-    let commit = steps.run(
-        &tf!("commit \"{message}\"", "提交 \"{message}\""),
-        &[format!("git add -A -- {}", pathspec(&repo))],
-        false,
-        || {
-            repo.git(&["add", "-A", "--", &pathspec(&repo)])?;
-            if let Some(lock) = cargo.as_ref().and_then(|cargo| cargo.lock.as_ref())
-                && !lock.starts_with(&project.folder)
-            {
-                repo.git(&["add", "--", &lock.to_string_lossy()])?;
-            }
-            repo.git(&["commit", "-m", &message])?;
-            repo.git(&["rev-parse", "HEAD"])
-        },
-    )?;
+    let extra: Vec<String> = (lock.map(|lock| lock.to_string_lossy().into_owned()))
+        .into_iter()
+        .collect();
+    let commit = commit(steps, &repo, &notes, &extra)?;
+    if let Some(commit) = &commit {
+        registry::review(&repo, commit, &source, None).map_err(|error| resumable(&error, &new))?;
+    }
     steps.run(&tf!("tag {tag}", "创建标签 {tag}"), &[], false, || {
         repo.git(&["tag", &tag]).map(drop)
     })?;
-    let default = repo.default_branch()?;
     let reference = format!("refs/tags/{tag}");
     steps.run(
         t!(
@@ -391,7 +483,7 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
                 section
             }
         };
-        let repository = format!("{owner}/{name}");
+        let repository = source.repository.clone();
         let mut command = vec!["release", "create", &tag];
         let files: Vec<String> = packed
             .iter()
@@ -528,7 +620,7 @@ fn next_version(args: &Args, project: &Project) -> Result<Version, String> {
         (Some(given), None) => version::parse(given)?,
         (None, part) => version::bump(&current, part.unwrap_or("patch"))?,
     };
-    if version::compare(&next, &current) != Ordering::Greater {
+    if version::compare(&next, &current) != Ordering::Greater && next != current {
         return Err(tf!(
             "{next} is not higher than the current {current}",
             "{next} 不高于当前版本 {current}"
@@ -551,32 +643,11 @@ pub fn program(project: &Project, os: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// The systems the process supports: `main.platforms`, otherwise the `platforms` of the plugin,
-/// otherwise all.
-pub fn systems(project: &Project) -> Vec<&str> {
-    let manifest = project.manifest();
-    ["/main/platforms", "/platforms"]
-        .iter()
-        .find_map(|path| manifest.pointer(path)?.as_array())
-        .map(|list| list.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_else(|| vec!["macos", "linux", "windows"])
-}
-
 /// The systems of `keys`.
 fn systems_of(keys: &[String]) -> Vec<&'static str> {
     ["macos", "linux", "windows"]
         .into_iter()
         .filter(|os| keys.iter().any(|key| archive::platform(key) == *os))
-        .collect()
-}
-
-/// The keys that Winc Registry requires for `systems`, both architectures of each, and that are
-/// not in `keys`.
-pub fn gaps(systems: &[&str], keys: &[String]) -> Vec<&'static str> {
-    archive::KEYS
-        .into_iter()
-        .filter(|key| systems.contains(&archive::platform(key)))
-        .filter(|key| !keys.iter().any(|given| given == key))
         .collect()
 }
 
@@ -599,25 +670,17 @@ fn limit(path: &Path, systems: &[&str]) -> Result<(), String> {
     write(path, &text)
 }
 
-/// The keys to release: `--platforms`, otherwise the keys of `main.binaries`, otherwise every
-/// key of the platforms in `main.platforms`.
+/// The keys to release: `--platforms`, otherwise every key of the systems the process supports.
 fn platforms(args: &Args, project: &Project) -> Result<Vec<String>, String> {
-    let manifest = project.manifest();
     let given: Vec<String> = match args.value("platforms") {
         Some(list) => list.split(',').map(|key| key.trim().to_owned()).collect(),
-        None => match manifest
-            .pointer("/main/binaries")
-            .and_then(Value::as_object)
-        {
-            Some(binaries) => binaries.keys().cloned().collect(),
-            None => {
-                let listed = systems(project);
-                (archive::KEYS.iter())
-                    .filter(|key| listed.contains(&archive::platform(key)))
-                    .map(|key| (*key).to_owned())
-                    .collect()
-            }
-        },
+        None => {
+            let listed = registry::systems(project.manifest());
+            (archive::KEYS.iter())
+                .filter(|key| listed.contains(&archive::platform(key)))
+                .map(|key| (*key).to_owned())
+                .collect()
+        }
     };
     for key in &given {
         if !archive::KEYS.contains(&key.as_str()) {
@@ -642,71 +705,68 @@ fn platforms(args: &Args, project: &Project) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Where the program of every key comes from. The program of this machine is built, the others
-/// are files in the `--artifacts` folder named after the key, with `.exe` for Windows. Without
-/// `--artifacts` the folder is `.winc-bin/targets` of the plugin, which `wp build --all-targets`
-/// fills, when it exists.
-fn targets(
-    args: &Args,
-    project: &Project,
-    keys: &[String],
-    steps: &Steps,
-) -> Result<Vec<Target>, String> {
-    let given = args.value("artifacts").map(PathBuf::from);
-    let built = project.folder.join(".winc-bin/targets");
-    let folder = given.clone().or_else(|| built.is_dir().then_some(built));
-    let mut targets = Vec::new();
-    let mut missing = Vec::new();
-    for key in keys {
-        let os = archive::platform(key);
-        let program = program(project, os).ok_or_else(|| {
-            tf!(
-                "main.command has no program in .winc-bin/ for {os}",
-                "main.command 里没有 {os} 在 .winc-bin/ 中的程序"
-            )
-        })?;
-        let from = if archive::current_key() == Some(key) {
-            None
-        } else {
-            let found = folder.iter().find_map(|folder| {
-                [key.clone(), format!("{key}.exe")]
-                    .iter()
-                    .map(|name| folder.join(name))
-                    .find(|path| path.is_file())
-            });
-            if found.is_none() {
-                missing.push(key.as_str());
+/// The programs in `folder`, one file per key named after the key, with `.exe` for Windows.
+fn artifacts(folder: &Path, keys: &[String]) -> Result<Vec<PathBuf>, String> {
+    let find = |key: &String| {
+        [key.clone(), format!("{key}.exe")]
+            .iter()
+            .map(|name| folder.join(name))
+            .find(|path| path.is_file())
+            .ok_or_else(|| key.clone())
+    };
+    let (found, missing): (Vec<_>, Vec<_>) = keys.iter().map(find).partition(Result::is_ok);
+    if missing.is_empty() {
+        return Ok(found.into_iter().flatten().collect());
+    }
+    Err(tf!(
+        "{} has no program for {}, it needs one file per key, named after the key (for example macos-arm64 or \
+         windows-x64.exe)",
+        "{} 中没有 {} 的程序，每个平台标识需要一个以标识命名的文件（例如 macos-arm64 或 windows-x64.exe）",
+        folder.display(),
+        (missing.into_iter())
+            .filter_map(Result::err)
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
+}
+
+/// Commits the plugin folder and `extra`, when they have changes, and returns the commit that is
+/// checked out then.
+fn commit(
+    steps: &mut Steps,
+    repo: &Repo,
+    message: &str,
+    extra: &[String],
+) -> Result<Option<String>, String> {
+    let subject = message.lines().next().unwrap_or_default();
+    let folder = pathspec(repo);
+    steps.run(
+        &tf!("commit \"{subject}\"", "提交 \"{subject}\""),
+        &[format!("git add -A -- {folder}")],
+        false,
+        || {
+            let mut paths = vec!["add", "-A", "--", &folder];
+            paths.extend(extra.iter().map(String::as_str));
+            repo.git(&paths)?;
+            if repo.git(&["diff", "--cached", "--quiet"]).is_err() {
+                repo.git(&["commit", "-m", message])?;
             }
-            found
-        };
-        targets.push(Target {
-            key: key.clone(),
-            program,
-            from,
-        });
-    }
-    if given.is_none() && targets.iter().any(|target| target.from.is_some()) {
-        steps.say(&format!(
-            "  {}",
-            style::dim(t!(
-                "Using the programs in .winc-bin/targets, pass --artifacts DIR to use others.",
-                "使用 .winc-bin/targets 中的程序，要用其他程序请传入 --artifacts DIR。"
-            ))
-        ));
-    }
-    if !missing.is_empty() {
-        return Err(tf!(
-            "there is no program for {}. wp build --all-targets builds what this machine can and says \
-             what the others need. Programs from other machines go into --artifacts DIR, one file per \
-             key, named after the key (for example macos-arm64 or windows-x64.exe). --platforms limits \
-             the release",
-            "没有 {} 的程序。wp build --all-targets 会构建本机能构建的平台，并说明其余平台需要什么。\
-             在其他机器上构建的程序放进 --artifacts DIR，每个平台标识一个文件并以标识命名\
-             （例如 macos-arm64 或 windows-x64.exe）。也可以用 --platforms 缩小发布范围",
-            missing.join(", ")
-        ));
-    }
-    Ok(targets)
+            repo.git(&["rev-parse", "HEAD"])
+        },
+    )
+}
+
+/// The address of the archive `name` in the release `tag`.
+fn address(repository: &str, tag: &str, name: &str) -> String {
+    format!("https://github.com/{repository}/releases/download/{tag}/{name}")
+}
+
+/// `error` with how to go on after the version was committed.
+fn resumable(error: &str, version: &str) -> String {
+    tf!(
+        "{error}\n  Fix this, commit it and run wp release with --version {version} to continue",
+        "{error}\n  修复并提交后，用 --version {version} 重新运行 wp release 即可继续"
+    )
 }
 
 /// The Cargo package that is the process of a plugin.
@@ -791,32 +851,22 @@ fn pack(
     project: &Project,
     targets: &[Target],
     out: &Path,
-    origin: &(&str, &str),
+    repository: &str,
     tag: &str,
     version: &str,
 ) -> Result<Vec<Packed>, String> {
     fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
-    let built = build::build(project, true)?.program;
     let mut packed = Vec::new();
     for target in targets {
-        let from = match &target.from {
-            Some(path) => path.clone(),
-            None => built
-                .clone()
-                .ok_or(t!("the build made no program", "构建没有生成程序"))?,
-        };
         let file_name = format!("{}-{version}-{}.zip", project.id(), target.key);
         let file = out.join(&file_name);
-        let (sha256, size) = archive::write(&from, &target.program, &target.key, &file)?;
+        let (sha256, size) = archive::write(&target.from, &target.program, &target.key, &file)?;
         packed.push(Packed {
             key: target.key.clone(),
             file,
             sha256,
             size,
-            url: format!(
-                "https://github.com/{}/{}/releases/download/{tag}/{file_name}",
-                origin.0, origin.1
-            ),
+            url: address(repository, tag, &file_name),
         });
     }
     Ok(packed)

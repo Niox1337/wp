@@ -24,6 +24,7 @@ mod pack;
 mod plugin;
 mod project;
 mod publish;
+mod registry;
 mod release;
 mod screenshot;
 mod steps;
