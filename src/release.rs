@@ -631,11 +631,13 @@ fn targets(
     }
     if !missing.is_empty() {
         return Err(tf!(
-            "there is no program for {}. Pass --artifacts DIR with one file per key, named after \
-             the key (for example macos-arm64 or windows-x64.exe), or limit the release with \
-             --platforms",
-            "没有 {} 的程序。请用 --artifacts DIR 指定目录，每个平台标识放一个文件并以标识命名\
-             （例如 macos-arm64 或 windows-x64.exe），或者用 --platforms 缩小发布范围",
+            "there is no program for {}. wp build --all-targets builds what this machine can and says \
+             what the others need. Programs from other machines go into --artifacts DIR, one file per \
+             key, named after the key (for example macos-arm64 or windows-x64.exe). --platforms limits \
+             the release",
+            "没有 {} 的程序。wp build --all-targets 会构建本机能构建的平台，并说明其余平台需要什么。\
+             在其他机器上构建的程序放进 --artifacts DIR，每个平台标识一个文件并以标识命名\
+             （例如 macos-arm64 或 windows-x64.exe）。也可以用 --platforms 缩小发布范围",
             missing.join(", ")
         ));
     }

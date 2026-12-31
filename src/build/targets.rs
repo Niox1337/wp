@@ -79,8 +79,10 @@ pub fn run(project: &Project, args: &Args) -> ExitCode {
         println!(
             "\n  {}\n",
             style::dim(t!(
-                "wp release takes the programs from .winc-bin/targets when --artifacts is not given.",
-                "没有给出 --artifacts 时，wp release 会从 .winc-bin/targets 中取用程序。"
+                "wp release takes the programs from .winc-bin/targets when --artifacts is not given. Put programs\n  \
+                 built on other machines or GitHub runners there, named after the key.",
+                "没有给出 --artifacts 时，wp release 会从 .winc-bin/targets 中取用程序。在其他机器或\n  \
+                 GitHub runner 上构建的程序也可以放进去，以平台标识命名。"
             ))
         );
     }
@@ -247,10 +249,20 @@ fn rust(folder: &Path, os: &str, arch: &str, file: &str) -> Result<PathBuf, Stri
             .args(["zigbuild", "--version"])
             .output()
             .is_ok_and(|output| output.status.success());
-    let mut failure = tf!(
-        "the Rust target {native} is not installed, rustup target add installs it",
-        "没有安装 Rust 目标平台 {native}，可用 rustup target add 安装"
-    );
+    // Only Linux needs another linker for its other architecture.
+    let links = std::env::consts::OS == os && (os != "linux" || std::env::consts::ARCH == arch);
+    let hint = if links {
+        tf!(
+            "run rustup target add {native}",
+            "请运行 rustup target add {native}"
+        )
+    } else {
+        tf!(
+            "needs zig, cargo-zigbuild and rustup target add {zig}",
+            "需要 zig、cargo-zigbuild 和 rustup target add {zig}"
+        )
+    };
+    let mut failure = hint.clone();
     for (triple, subcommand) in [(&native, "build"), (&zig, "zigbuild")] {
         if (subcommand == "zigbuild" && !zigbuild) || !installed.lines().any(|line| line == triple)
         {
@@ -265,6 +277,9 @@ fn rust(folder: &Path, os: &str, arch: &str, file: &str) -> Result<PathBuf, Stri
                     .join(triple)
                     .join("release")
                     .join(file));
+            }
+            Err(error) if subcommand == "build" && !links => {
+                failure = tf!("{error}, {hint}", "{error}，{hint}");
             }
             Err(error) => failure = error,
         }
