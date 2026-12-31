@@ -491,7 +491,9 @@ fn write(plan: &Plan) -> std::io::Result<Vec<PathBuf>> {
             fs::write(path, text)?;
         }
         if git::capture("git", &dir_of(&root), &["rev-parse", "--git-dir"], None).is_err() {
-            git::capture("git", &dir_of(&root), &["init"], None).map_err(std::io::Error::other)?;
+            // Winc Registry and Winc accept only SHA-1 commit ids.
+            let init = ["-c", "init.defaultObjectFormat=sha1", "init"];
+            git::capture("git", &dir_of(&root), &init, None).map_err(std::io::Error::other)?;
         }
     }
     Ok(kept)
