@@ -211,9 +211,19 @@ fn pinned(context: &Context) -> Result<Pinned, String> {
             changes.join("\n  ")
         ));
     }
+    let head = repo.git(&["rev-parse", "HEAD"])?;
+    if head.len() != 40 {
+        return Err(t!(
+            "this repository uses SHA-256 commit ids, and Winc Registry and Winc accept only SHA-1. Create a \
+             new repository with git init --object-format=sha1, commit the files there and push it to a new \
+             GitHub repository",
+            "这个仓库使用 SHA-256 提交 ID，而 Winc Registry 和 Winc 只接受 SHA-1。请用 \
+             git init --object-format=sha1 新建仓库，在其中提交文件，再推送到新的 GitHub 仓库"
+        )
+        .to_owned());
+    }
     let (owner, name) = repo.origin()?;
     let source = source(repo, &owner, &name)?;
-    let head = repo.git(&["rev-parse", "HEAD"])?;
     ensure_pushed(repo, &source.default_branch, &head)?;
     let dir = repo.path.strip_prefix("plugins/").unwrap_or_default();
     if dir.is_empty() || dir.contains('/') {
