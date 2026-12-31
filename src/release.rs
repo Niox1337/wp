@@ -16,7 +16,7 @@ use crate::build::{self, shown};
 use crate::check::{self, Level};
 use crate::git::{Repo, capture, gh};
 use crate::lang::{t, tf};
-use crate::project::Project;
+use crate::project::{Project, strip_jsonc};
 use crate::steps::Steps;
 use crate::{edit, style, test, version};
 
@@ -158,6 +158,23 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
         Vec::new()
     };
     let targets = targets(args, &project, &keys, steps)?;
+    if compiled {
+        let systems = match args.value("platforms") {
+            Some(_) => systems_of(&keys),
+            None => systems(&project),
+        };
+        let gaps = gaps(&systems, &keys);
+        if !gaps.is_empty() {
+            steps.say(&format!(
+                "  {}",
+                style::accent(&tf!(
+                    "Winc Registry will not accept this version, it also needs {}.",
+                    "Winc Registry 不会接受这个版本，它还需要 {}。",
+                    gaps.join(", ")
+                ))
+            ));
+        }
+    }
     let (owner, name) = if compiled {
         repo.origin()?
     } else {
@@ -231,6 +248,19 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
             Ok(())
         },
     )?;
+    if compiled && args.value("platforms").is_some() {
+        let limited = systems_of(&keys);
+        steps.run(
+            &tf!(
+                "write {} into main.platforms of plugin.json",
+                "把 {} 写入 plugin.json 的 main.platforms",
+                limited.join(", ")
+            ),
+            &[],
+            false,
+            || limit(&project.folder.join("plugin.json"), &limited),
+        )?;
+    }
     let project = Project::open(Some(&project.folder))?;
 
     steps.run(t!("run wp check", "运行 wp check"), &[], false, || {
@@ -298,14 +328,6 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
                 (archive.key.clone(), entry)
             })
             .collect();
-        let mut members = vec![("binaries", Value::Object(binaries))];
-        if args.value("platforms").is_some() {
-            let platforms: Vec<&str> = ["macos", "linux", "windows"]
-                .into_iter()
-                .filter(|os| keys.iter().any(|key| archive::platform(key) == *os))
-                .collect();
-            members.push(("platforms", json!(platforms)));
-        }
         steps.run(
             t!(
                 "write main.binaries into plugin.json",
@@ -315,12 +337,11 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
             false,
             || {
                 let path = project.folder.join("plugin.json");
-                let text = members
-                    .iter()
-                    .try_fold(read(&path)?, |text, (key, value)| {
-                        edit::set(&text, &["main", key], value)
-                    })?;
-                write(&path, &text)
+                let binaries = Value::Object(binaries);
+                write(
+                    &path,
+                    &edit::set(&read(&path)?, &["main", "binaries"], &binaries)?,
+                )
             },
         )?;
     }
@@ -530,6 +551,54 @@ pub fn program(project: &Project, os: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
+/// The systems the process supports: `main.platforms`, otherwise the `platforms` of the plugin,
+/// otherwise all.
+pub fn systems(project: &Project) -> Vec<&str> {
+    let manifest = project.manifest();
+    ["/main/platforms", "/platforms"]
+        .iter()
+        .find_map(|path| manifest.pointer(path)?.as_array())
+        .map(|list| list.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_else(|| vec!["macos", "linux", "windows"])
+}
+
+/// The systems of `keys`.
+fn systems_of(keys: &[String]) -> Vec<&'static str> {
+    ["macos", "linux", "windows"]
+        .into_iter()
+        .filter(|os| keys.iter().any(|key| archive::platform(key) == *os))
+        .collect()
+}
+
+/// The keys that Winc Registry requires for `systems`, both architectures of each, and that are
+/// not in `keys`.
+pub fn gaps(systems: &[&str], keys: &[String]) -> Vec<&'static str> {
+    archive::KEYS
+        .into_iter()
+        .filter(|key| systems.contains(&archive::platform(key)))
+        .filter(|key| !keys.iter().any(|given| given == key))
+        .collect()
+}
+
+/// Writes `systems` as `main.platforms` of the manifest `path` and removes the commands of other
+/// systems and the programs of the version before, which Winc refuses beside it.
+fn limit(path: &Path, systems: &[&str]) -> Result<(), String> {
+    let text = read(path)?;
+    let manifest: Value = serde_json::from_str(&strip_jsonc(&text))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let main = &manifest["main"];
+    let mut text = edit::set(&text, &["main", "platforms"], &json!(systems))?;
+    for os in ["macos", "linux", "windows"] {
+        if !systems.contains(&os) && main["command"].get(os).is_some() {
+            text = edit::remove(&text, &["main", "command", os])?;
+        }
+    }
+    if main.get("binaries").is_some() {
+        text = edit::remove(&text, &["main", "binaries"])?;
+    }
+    write(path, &text)
+}
+
 /// The keys to release: `--platforms`, otherwise the keys of `main.binaries`, otherwise every
 /// key of the platforms in `main.platforms`.
 fn platforms(args: &Args, project: &Project) -> Result<Vec<String>, String> {
@@ -542,11 +611,7 @@ fn platforms(args: &Args, project: &Project) -> Result<Vec<String>, String> {
         {
             Some(binaries) => binaries.keys().cloned().collect(),
             None => {
-                let listed: Vec<&str> = manifest
-                    .pointer("/main/platforms")
-                    .and_then(Value::as_array)
-                    .map(|list| list.iter().filter_map(Value::as_str).collect())
-                    .unwrap_or_else(|| vec!["macos", "linux", "windows"]);
+                let listed = systems(project);
                 (archive::KEYS.iter())
                     .filter(|key| listed.contains(&archive::platform(key)))
                     .map(|key| (*key).to_owned())
