@@ -7,16 +7,15 @@ use serde_json::{Value, json};
 use toml::Table;
 
 use crate::args::Args;
-use crate::git::Repo;
+use crate::git::{OFFICIAL, Repo};
 use crate::lang::{t, tf};
 use crate::steps::Steps;
-use crate::version;
+use crate::{registry, version};
 
 use super::register::{Verified, verify};
 use super::toml_text::{append, credit, quoted, remove, set, settled, transfer};
 use super::{
-    Context, OFFICIAL, Pinned, Proposal, REGISTRY, body, contents, open_pull_request, pinned,
-    table, user,
+    Context, Pinned, Proposal, REGISTRY, body, contents, open_pull_request, pinned, table, user,
 };
 
 /// The one change a run makes.
@@ -63,8 +62,13 @@ pub fn read(args: &Args) -> Result<Option<Change>, String> {
         ("replacement", &["deprecate"][..]),
         ("github", &["author"]),
         ("review", &["deprecate", "unlist", "activate", "transfer"]),
+        ("run", &["transfer"]),
     ] {
-        if args.value(flag).is_some() && !only.is_some_and(|only| with.contains(&only)) {
+        let registers = flag == "run" && only.is_none();
+        if args.value(flag).is_some()
+            && !registers
+            && !only.is_some_and(|only| with.contains(&only))
+        {
             return Err(tf!(
                 "--{flag} goes with --{}",
                 "--{flag} 要和 --{} 一起使用",
@@ -377,11 +381,7 @@ fn transferred(
     let Context {
         project, repo, id, ..
     } = context;
-    let Pinned {
-        source,
-        head,
-        official,
-    } = pinned(context)?;
+    let Pinned { source, head } = pinned(context)?;
     let field = |key: &str| table.get(key).and_then(toml::Value::as_str);
     let number = |key: &str| table.get(key).and_then(toml::Value::as_integer);
     let (Some(owner_id), Some(repository_id)) = (number("owner_id"), number("repository_id"))
@@ -391,7 +391,7 @@ fn transferred(
             "{id} 是官方插件，不能转移"
         ));
     };
-    if official || field("repository") == Some(OFFICIAL) {
+    if source.official() || field("repository") == Some(OFFICIAL) {
         return Err(t!(
             "a plugin cannot transfer to or from the official repository",
             "插件不能转移到官方仓库，也不能从官方仓库转出"
@@ -439,8 +439,11 @@ fn transferred(
         ));
     }
     let Verified {
-        warnings, tests, ..
-    } = verify(context, args, steps)?;
+        warnings,
+        tests,
+        run,
+        ..
+    } = verify(context, &source, &head, args, steps)?;
     let mut text = text.to_owned();
     for (key, value) in [
         ("repository", quoted(&source.repository)),
@@ -462,6 +465,7 @@ fn transferred(
             source.repository
         ));
     }
+    notes.extend(run.map(|run| format!("Programs built by [GitHub Actions]({run}).")));
     Ok(Edit {
         text: transfer(&text, owner_id, repository_id),
         title: format!("Transfer {id} to {}", source.repository),
@@ -510,6 +514,18 @@ fn active(repo: &Repo, id: &str, replacement: &str) -> Result<(), String> {
             "{replacement} 的登记不是有效的 TOML：{error}"
         )
     })?;
+    let index = registry::json(repo, "index.json")?;
+    let community_code = (index["plugins"].as_array().into_iter().flatten()).any(|plugin| {
+        plugin["id"] == replacement
+            && plugin["kind"] == "code"
+            && plugin["source"]["official"] != true
+    });
+    if community_code {
+        return Err(tf!(
+            "the registry does not accept {replacement} as a replacement, it is a community code plugin",
+            "Winc Registry 不接受 {replacement} 作为替代，因为它是社区代码插件"
+        ));
+    }
     let blocked = table
         .get("commit")
         .zip(table.get("blocked_commits").and_then(toml::Value::as_array))
@@ -529,12 +545,7 @@ fn unused(repo: &Repo, id: &str, status: &str) -> Result<Vec<String>, String> {
     if status != "active" {
         return Ok(Vec::new());
     }
-    let index = contents(repo, "index.json")?.ok_or(t!(
-        "the registry has no index.json",
-        "Winc Registry 没有 index.json"
-    ))?;
-    let index: Value =
-        serde_json::from_str(&index).map_err(|error| format!("index.json: {error}"))?;
+    let index = registry::json(repo, "index.json")?;
     let users: Vec<&str> = index["plugins"]
         .as_array()
         .into_iter()

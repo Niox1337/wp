@@ -8,24 +8,34 @@ use crate::args::Args;
 use crate::check::{self, Level, Permission};
 use crate::git::Repo;
 use crate::lang::{t, tf};
-use crate::project::{Kind, Project};
+use crate::project::Project;
 use crate::steps::Steps;
-use crate::{release, test, version};
+use crate::{registry, test, version};
 
 use super::toml_text::{credit, quoted, set, settled};
 use super::{
-    Context, Pinned, Proposal, Source, body, contents, open_pull_request, pinned, table, user,
+    Context, Pinned, Proposal, Source, body, built_by, contents, open_pull_request, pinned, table,
+    user,
 };
 
-/// The outcome of `wp check` and `wp test` on a plugin.
+/// The outcome of the checks on a plugin.
 pub struct Verified {
     pub warnings: usize,
     pub tests: usize,
     permissions: Vec<Permission>,
+    /// The GitHub Actions run that built the programs.
+    pub run: Option<String>,
 }
 
-/// Runs `wp check` and `wp test` and stops when either fails.
-pub fn verify(context: &Context, args: &Args, steps: &mut Steps) -> Result<Verified, String> {
+/// Runs `wp check`, `wp test` and the review of the registry on the commit `head`, and stops when
+/// one fails.
+pub fn verify(
+    context: &Context,
+    source: &Source,
+    head: &str,
+    args: &Args,
+    steps: &mut Steps,
+) -> Result<Verified, String> {
     let project = &context.project;
     let (check, permissions) = check::inspect(project, args.winc().as_deref());
     let (errors, warnings) = (check.count(Level::Error), check.count(Level::Warning));
@@ -60,10 +70,16 @@ pub fn verify(context: &Context, args: &Args, steps: &mut Steps) -> Result<Verif
         "wp test: {tests} checks passed",
         "wp test：{tests} 项检查通过"
     ));
+    registry::review(&context.repo, head, source, None)?;
+    steps.done(t!(
+        "the committed files follow the rules of Winc Registry",
+        "已提交的文件符合 Winc Registry 的规则"
+    ));
     Ok(Verified {
         warnings,
         tests,
         permissions,
+        run: built_by(context, source, args)?,
     })
 }
 
@@ -76,29 +92,10 @@ pub fn run(context: &Context, args: &Args, steps: &mut Steps) -> Result<Value, S
         file,
     } = context;
     let new = project.version().to_owned();
-    let Pinned {
-        source,
-        head,
-        official,
-    } = pinned(context)?;
-    if project.kind() == Kind::Code {
-        let binaries = project.manifest()["main"]["binaries"].as_object();
-        let keys: Vec<String> = binaries
-            .into_iter()
-            .flat_map(|map| map.keys().cloned())
-            .collect();
-        let gaps = release::gaps(&release::systems(project), &keys);
-        if !gaps.is_empty() {
-            return Err(tf!(
-                "Winc Registry needs a program for arm64 and x64 of every system in main.platforms, and \
-                 main.binaries has none for {}. Add them with wp release",
-                "对 main.platforms 中的每个系统，Winc Registry 都要求提供 arm64 和 x64 的程序，而 \
-                 main.binaries 中缺少 {}。请用 wp release 补齐",
-                gaps.join(", ")
-            ));
-        }
-    }
+    let Pinned { source, head } = pinned(context)?;
+    let official = source.official();
     let registered = contents(repo, file)?;
+    listed(context, &source, registered.as_deref())?;
     let (text, before) = match &registered {
         Some(text) => (
             update(text, &source, &repo.path, official, &new, &head)?,
@@ -118,7 +115,7 @@ pub fn run(context: &Context, args: &Args, steps: &mut Steps) -> Result<Value, S
     };
     let before_version = before.and_then(|text| field(text, "version"));
 
-    let verified = verify(context, args, steps)?;
+    let verified = verify(context, &source, &head, args, steps)?;
     let (title, body) = pull_request(&Request {
         project,
         source: &source,
@@ -149,6 +146,55 @@ pub fn run(context: &Context, args: &Args, steps: &mut Steps) -> Result<Value, S
         "body": body,
         "pullRequest": url,
     }))
+}
+
+/// Stops when the registry hides the plugin, or lists its folder under another id.
+fn listed(context: &Context, source: &Source, registered: Option<&str>) -> Result<(), String> {
+    let Context { repo, id, .. } = context;
+    let status = registered.and_then(|text| field(text, "status"));
+    match status.as_deref() {
+        Some("unlisted") => {
+            return Err(tf!(
+                "{id} is unlisted, and the registry accepts no new version of it until wp publish --activate \
+                 --review URL has listed it again",
+                "{id} 处于 unlisted 状态，在用 wp publish --activate --review URL 重新列出之前，Winc Registry 不接受新版本"
+            ));
+        }
+        Some("blocked") => {
+            return Err(tf!(
+                "{id} is blocked, only the maintainers of the registry change a blocked plugin",
+                "{id} 已被封禁，只有 Winc Registry 的维护者能修改被封禁的插件"
+            ));
+        }
+        _ => {}
+    }
+    let index = registry::json(repo, "index.json")?;
+    let entries = |key: &str| index[key].as_array().cloned().unwrap_or_default();
+    if registered.is_none() && entries("withdrawn").iter().any(|item| item["id"] == *id) {
+        return Err(tf!(
+            "{id} was removed from the registry, and bringing it back needs a review by its maintainers",
+            "{id} 已从 Winc Registry 移除，恢复它需要维护者审核"
+        ));
+    }
+    let same = |value: &Value, text: &str| {
+        (value.as_str()).is_some_and(|value| value.to_lowercase() == text.to_lowercase())
+    };
+    let address = format!("https://github.com/{}", source.repository);
+    let other = entries("plugins").into_iter().find(|item| {
+        item["id"] != *id
+            && same(&item["source"]["url"], &address)
+            && same(&item["source"]["path"], &repo.path)
+    });
+    match other {
+        Some(other) => Err(tf!(
+            "the registry lists {} of {} as {}, and it takes each folder once",
+            "Winc Registry 已把 {1} 的 {0} 登记为 {2}，而每个目录只能登记一次",
+            repo.path,
+            source.repository,
+            other["id"].as_str().unwrap_or_default()
+        )),
+        None => Ok(()),
+    }
 }
 
 /// The `[[authors]]` block for the GitHub account of the user, when the user agrees to it.
@@ -333,10 +379,13 @@ fn pull_request(request: &Request) -> (String, String) {
             head,
         ),
         &format!(
-            "- Commands:\n{}\n- Permissions:\n{}\n- External tools:\n{}",
+            "- Commands:\n{}\n- Permissions:\n{}\n- External tools:\n{}{}",
             list(commands),
             list(permissions),
             list(tools),
+            (verified.run.iter())
+                .map(|run| format!("\n- Programs built by [GitHub Actions]({run})"))
+                .collect::<String>(),
         ),
         &format!(
             "- `wp check`: 0 errors, {} warnings\n- {tests}",

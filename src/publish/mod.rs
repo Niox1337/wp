@@ -15,19 +15,20 @@ use serde_json::{Value, json};
 
 use crate::args::{self, Args, Spec};
 use crate::build::shown;
-use crate::git::{OFFICIAL, Repo, gh};
+use crate::git::{Repo, gh};
 use crate::lang::{t, tf};
-use crate::project::Project;
+use crate::project::{Kind, Project};
+use crate::registry::{self, REGISTRY, Source, api, contents, source};
 use crate::steps::Steps;
-use crate::style;
+use crate::{style, version};
 
 pub const SPEC: Spec = Spec {
-    usage: "wp publish [FOLDER] [--dry-run]\n\
+    usage: "wp publish [FOLDER] [--dry-run] [--run URL]\n\
             wp publish [FOLDER] --status\n\
             wp publish [FOLDER] [--dry-run] --deprecate [--replacement ID] --review URL\n\
             wp publish [FOLDER] [--dry-run] --unlist --review URL\n\
             wp publish [FOLDER] [--dry-run] --activate [--review URL]\n\
-            wp publish [FOLDER] [--dry-run] --transfer [--review URL]\n\
+            wp publish [FOLDER] [--dry-run] --transfer [--run URL] [--review URL]\n\
             wp publish [FOLDER] [--dry-run] --author NAME [--github LOGIN]",
     positionals: 1,
     flags: &[
@@ -41,6 +42,7 @@ pub const SPEC: Spec = Spec {
         ("author", true),
         ("github", true),
         ("review", true),
+        ("run", true),
     ],
     help,
 };
@@ -58,11 +60,13 @@ fn help() -> String {
                 t!("What it does", "功能"),
                 t!(
                     "Needs the plugin in plugins/<folder> of a public GitHub repository, committed and pushed to the\n\
-                     default branch. Runs wp check and wp test, prints the registration file and the pull request,\n\
-                     and asks before it forks the registry and opens the pull request.",
+                     default branch. Runs wp check, wp test and the checks of the registry on the committed files,\n\
+                     prints the registration file and the pull request, and asks before it forks the registry and\n\
+                     opens the pull request. While an earlier one for the plugin is open, it updates that one.",
                     "要求插件位于公开 GitHub 仓库的 plugins/<folder> 中，并且已提交、推送到默认分支。\n\
-                     运行 wp check 和 wp test，打印登记文件和 PR，在 fork Winc Registry\n\
-                     并创建 PR 之前先询问你。"
+                     运行 wp check 和 wp test，用 Winc Registry 的规则检查已提交的文件，打印登记\n\
+                     文件和 PR，在 fork Winc Registry 并创建 PR 之前先询问你。这个插件已有打开的\n\
+                     PR 时，更新那个 PR。"
                 ),
             ),
             (
@@ -77,7 +81,8 @@ fn help() -> String {
                      --transfer        Register the repository the plugin lives in now, after a rename or a new owner\n\
                      --author NAME     Add a public credit to the registration\n\
                      --github LOGIN    The GitHub account of the credit\n\
-                     --review URL      The GitHub issue or pull request that approves the change",
+                     --review URL      The GitHub issue or pull request that approves the change\n\
+                     --run URL         The GitHub Actions run that built the programs, when wp release did not record it",
                     "--dry-run         只打印步骤，不执行\n\
                      --status          显示登记和最新一个涉及它的 PR，不做任何改动\n\
                      --deprecate       把插件标记为已弃用，新安装时会要求确认\n\
@@ -87,7 +92,8 @@ fn help() -> String {
                      --transfer        在仓库改名或换了所有者之后，登记插件现在所在的仓库\n\
                      --author NAME     在登记中添加公开署名\n\
                      --github LOGIN    署名对应的 GitHub 账号\n\
-                     --review URL      批准这项改动的 GitHub issue 或 PR"
+                     --review URL      批准这项改动的 GitHub issue 或 PR\n\
+                     --run URL         构建程序的 GitHub Actions 运行，在 wp release 没有记录它时使用"
                 ),
             ),
             (
@@ -111,9 +117,6 @@ fn help() -> String {
     )
 }
 
-/// The registry that registrations go to.
-const REGISTRY: &str = "DEEIX-AI/winc-registry";
-
 /// The plugin that a run works on.
 struct Context {
     project: Project,
@@ -123,22 +126,11 @@ struct Context {
     file: String,
 }
 
-/// The facts about the repository of the plugin that the registration needs.
-struct Source {
-    repository: String,
-    owner_id: u64,
-    repository_id: u64,
-    default_branch: String,
-    /// What the signed in account may do in the repository.
-    access: Option<&'static str>,
-}
-
 /// The plugin folder as it is pinned by the registration: committed, pushed and in a repository
 /// with the layout the registry expects.
 struct Pinned {
     source: Source,
     head: String,
-    official: bool,
 }
 
 /// A registration file and the pull request that proposes it.
@@ -222,27 +214,10 @@ fn pinned(context: &Context) -> Result<Pinned, String> {
         )
         .to_owned());
     }
-    let (owner, name) = repo.origin()?;
-    let source = source(repo, &owner, &name)?;
+    registry::placed(repo)?;
+    let source = source(repo)?;
     ensure_pushed(repo, &source.default_branch, &head)?;
-    let dir = repo.path.strip_prefix("plugins/").unwrap_or_default();
-    if dir.is_empty() || dir.contains('/') {
-        return Err(tf!(
-            "the registry needs the plugin at plugins/<folder> in its repository, and it is at {}",
-            "Winc Registry 要求插件位于仓库的 plugins/<folder>，而它位于 {}",
-            if repo.path.is_empty() {
-                t!("the root", "根目录")
-            } else {
-                &repo.path
-            }
-        ));
-    }
-    let official = source.repository == OFFICIAL;
-    Ok(Pinned {
-        source,
-        head,
-        official,
-    })
+    Ok(Pinned { source, head })
 }
 
 /// Shows the registration and the pull request, then forks the registry, writes the file to a
@@ -276,18 +251,25 @@ fn open_pull_request(
             "gh api user 没有返回 login"
         ))?
         .to_owned();
+    registry::registration(repo, text)?;
     let fork = format!("{login}/winc-registry");
     let has_fork = fork_exists(repo, &fork)?;
+    let open = open_one(repo, &login, branch)?;
+    let (at, branch) = match &open {
+        Some(open) => (fork.as_str(), open.branch.as_str()),
+        None => (REGISTRY, *branch),
+    };
     let base = api(repo, &format!("repos/{REGISTRY}"))?;
     let main = base["default_branch"].as_str().unwrap_or("main").to_owned();
-    let tip = api(repo, &format!("repos/{REGISTRY}/git/ref/heads/{main}"))?["object"]["sha"]
+    let start = if open.is_some() { branch } else { &main };
+    let tip = api(repo, &format!("repos/{at}/git/ref/heads/{start}"))?["object"]["sha"]
         .as_str()
         .ok_or(t!(
             "the registry has no main branch",
             "Winc Registry 没有 main 分支"
         ))?
         .to_owned();
-    let tree = api(repo, &format!("repos/{REGISTRY}/git/commits/{tip}"))?["tree"]["sha"]
+    let tree = api(repo, &format!("repos/{at}/git/commits/{tip}"))?["tree"]["sha"]
         .as_str()
         .ok_or(t!(
             "cannot read the tree of the registry",
@@ -300,16 +282,32 @@ fn open_pull_request(
         commands.push(format!("gh repo fork {REGISTRY} --clone=false"));
     }
     commands.extend(
-        ["blobs", "trees", "commits", "refs"]
+        ["blobs", "trees", "commits"]
             .map(|what| format!("gh api --method POST repos/{fork}/git/{what} --input -")),
     );
-    commands.push(format!(
-        "gh pr create --repo {REGISTRY} --head {login}:{branch} --base {main} --title {title:?} --body {}",
-        t!("<the text above>", "<上面的内容>")
-    ));
+    match &open {
+        Some(open) => commands.extend([
+            format!("gh api --method PATCH repos/{fork}/git/refs/heads/{branch} --input -"),
+            format!("gh api --method PATCH repos/{REGISTRY}/pulls/{} --input -", open.number),
+        ]),
+        None => commands.extend([
+            format!("gh api --method POST repos/{fork}/git/refs --input -"),
+            format!(
+                "gh pr create --repo {REGISTRY} --head {login}:{branch} --base {main} --title {title:?} --body {}",
+                t!("<the text above>", "<上面的内容>")
+            ),
+        ]),
+    }
     let mut url = None;
     if steps.approve(
-        &tf!("open a pull request in {REGISTRY}", "在 {REGISTRY} 创建 PR"),
+        &match &open {
+            Some(open) => tf!(
+                "update the open pull request {}",
+                "更新已打开的 PR {}",
+                open.url
+            ),
+            None => tf!("open a pull request in {REGISTRY}", "在 {REGISTRY} 创建 PR"),
+        },
         &commands,
     )? {
         if !has_fork {
@@ -324,21 +322,14 @@ fn open_pull_request(
         }
         steps.run(
             &tf!(
-                "create the branch {branch} in {fork} with {file}",
-                "在 {fork} 创建分支 {branch} 并写入 {file}"
+                "write {file} to the branch {branch} of {fork}",
+                "把 {file} 写入 {fork} 的分支 {branch}"
             ),
             &[],
             false,
             || {
                 let post = |what: &str, body: Value| {
-                    let path = format!("repos/{fork}/git/{what}");
-                    let answer = gh(
-                        &repo.top,
-                        &["api", "--method", "POST", &path, "--input", "-"],
-                        Some(&body.to_string()),
-                    )?;
-                    serde_json::from_str::<Value>(&answer)
-                        .map_err(|error| format!("{path}: {error}"))
+                    send(repo, "POST", &format!("repos/{fork}/git/{what}"), &body)
                 };
                 let sha = |answer: Value| {
                     answer["sha"].as_str().map(str::to_owned).ok_or_else(|| {
@@ -360,10 +351,21 @@ fn open_pull_request(
                     "commits",
                     json!({ "message": title, "tree": tree, "parents": [tip] }),
                 )?)?;
+                let reference = format!("repos/{fork}/git/refs/heads/{branch}");
+                if open.is_some() {
+                    return send(repo, "PATCH", &reference, &json!({ "sha": commit })).map(drop);
+                }
                 post(
                     "refs",
                     json!({ "ref": format!("refs/heads/{branch}"), "sha": commit }),
                 )
+                .or_else(|error| {
+                    if !error.contains("already exists") {
+                        return Err(error);
+                    }
+                    let moved = json!({ "sha": commit, "force": true });
+                    send(repo, "PATCH", &reference, &moved)
+                })
                 .map(drop)
                 .map_err(|error| {
                     // GitHub answers 404 when the token may not bring new workflow files into the fork.
@@ -381,26 +383,44 @@ fn open_pull_request(
                 })
             },
         )?;
-        url = steps.run(t!("open the pull request", "创建 PR"), &[], false, || {
-            gh(
-                &repo.top,
-                &[
-                    "pr",
-                    "create",
-                    "--repo",
-                    REGISTRY,
-                    "--head",
-                    &format!("{login}:{branch}"),
-                    "--base",
-                    &main,
-                    "--title",
-                    title,
-                    "--body",
-                    body,
-                ],
-                None,
-            )
-        })?;
+        if let Some(open) = &open {
+            steps.run(
+                t!("update the pull request", "更新 PR"),
+                &[],
+                false,
+                || {
+                    let path = format!("repos/{REGISTRY}/pulls/{}", open.number);
+                    send(
+                        repo,
+                        "PATCH",
+                        &path,
+                        &json!({ "title": title, "body": body }),
+                    )
+                },
+            )?;
+            url = Some(open.url.clone());
+        } else {
+            url = steps.run(t!("open the pull request", "创建 PR"), &[], false, || {
+                gh(
+                    &repo.top,
+                    &[
+                        "pr",
+                        "create",
+                        "--repo",
+                        REGISTRY,
+                        "--head",
+                        &format!("{login}:{branch}"),
+                        "--base",
+                        &main,
+                        "--title",
+                        title,
+                        "--body",
+                        body,
+                    ],
+                    None,
+                )
+            })?;
+        }
     }
 
     if let Some(url) = &url {
@@ -418,50 +438,114 @@ fn open_pull_request(
     Ok(url)
 }
 
-/// Runs `gh api path` and parses the answer.
-fn api(repo: &Repo, path: &str) -> Result<Value, String> {
-    let answer = gh(&repo.top, &["api", path], None)?;
+/// Sends `body` to `path` of the GitHub API and parses the answer.
+fn send(repo: &Repo, method: &str, path: &str, body: &Value) -> Result<Value, String> {
+    let answer = gh(
+        &repo.top,
+        &["api", "--method", method, path, "--input", "-"],
+        Some(&body.to_string()),
+    )?;
     serde_json::from_str(&answer).map_err(|error| format!("{path}: {error}"))
+}
+
+/// An open pull request of the signed in account.
+struct Open {
+    number: u64,
+    url: String,
+    branch: String,
+}
+
+/// The open pull request that `login` made from `branch`, or from the same branch name with
+/// another version at its end.
+fn open_one(repo: &Repo, login: &str, branch: &str) -> Result<Option<Open>, String> {
+    let list = gh(
+        &repo.top,
+        &[
+            "pr",
+            "list",
+            "--repo",
+            REGISTRY,
+            "--author",
+            login,
+            "--state",
+            "open",
+            "--limit",
+            "100",
+            "--json",
+            "number,url,headRefName,headRepositoryOwner",
+        ],
+        None,
+    )?;
+    let list: Value = serde_json::from_str(&list).map_err(|error| error.to_string())?;
+    Ok((list.as_array().into_iter().flatten())
+        .filter(|pull| pull["headRepositoryOwner"]["login"] == login)
+        .find_map(|pull| {
+            let name = pull["headRefName"].as_str()?;
+            (unversioned(name) == unversioned(branch)).then_some(())?;
+            Some(Open {
+                number: pull["number"].as_u64()?,
+                url: pull["url"].as_str()?.to_owned(),
+                branch: name.to_owned(),
+            })
+        }))
+}
+
+/// `branch` without the version at its end.
+fn unversioned(branch: &str) -> &str {
+    (branch.match_indices('-'))
+        .find(|(at, _)| version::parse(&branch[at + 1..]).is_ok())
+        .map_or(branch, |(at, _)| &branch[..at])
+}
+
+/// The address of the GitHub Actions run that built the programs of a community code plugin:
+/// `--run`, otherwise the one that `wp release` wrote into the message of the tagged commit.
+fn built_by(context: &Context, source: &Source, args: &Args) -> Result<Option<String>, String> {
+    let Context { project, repo, .. } = context;
+    if project.kind() != Kind::Code || source.official() {
+        return Ok(None);
+    }
+    let repository = &source.repository;
+    let recorded = || {
+        let binaries = project.manifest()["main"]["binaries"].as_object()?;
+        let address = binaries.values().next()?["url"].as_str()?;
+        let (_, rest) = address.split_once("/releases/download/")?;
+        let (tag, _) = rest.split_once('/')?;
+        let commit = api(repo, &format!("repos/{repository}/commits/{tag}")).ok()?;
+        let message = commit["commit"]["message"].as_str()?;
+        let (_, run) = message.split_once("Built by ")?;
+        run.split_whitespace().next().map(str::to_owned)
+    };
+    let Some(url) = args.value("run").map(str::to_owned).or_else(recorded) else {
+        return Err(t!(
+            "Winc Registry needs the programs to be built by GitHub Actions and the pull request to link the run. \
+             wp release takes them from there and records the run. When another workflow built the archives of \
+             main.binaries, pass --run with the address of its run",
+            "Winc Registry 要求程序由 GitHub Actions 构建，并在 PR 中附上运行链接。wp release 会从那里取用程序并\
+             记录这次运行。如果 main.binaries 中的归档由其他工作流构建，请用 --run 传入那次运行的地址"
+        )
+        .to_owned());
+    };
+    let id = (url.split_once("/actions/runs/"))
+        .filter(|(before, _)| {
+            before.eq_ignore_ascii_case(&format!("https://github.com/{repository}"))
+        })
+        .map(|(_, rest)| rest.split('/').next().unwrap_or_default())
+        .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()))
+        .ok_or_else(|| {
+            tf!(
+                "{url} is not the address of a GitHub Actions run of {repository}",
+                "{url} 不是 {repository} 的 GitHub Actions 运行地址"
+            )
+        })?;
+    let run = api(repo, &format!("repos/{repository}/actions/runs/{id}"))?;
+    if run["conclusion"] != "success" {
+        return Err(tf!("the run {url} did not succeed", "运行 {url} 没有成功"));
+    }
+    Ok(Some(url))
 }
 
 fn user(repo: &Repo) -> Result<Value, String> {
     api(repo, "user")
-}
-
-/// The repository, its numeric ids, its default branch and the access of the signed in account
-/// from GitHub.
-fn source(repo: &Repo, owner: &str, name: &str) -> Result<Source, String> {
-    let info = api(repo, &format!("repos/{owner}/{name}"))?;
-    let number = |value: &Value| {
-        value.as_u64().ok_or_else(|| {
-            tf!(
-                "repos/{owner}/{name} did not return the numeric ids",
-                "repos/{owner}/{name} 没有返回数字 ID"
-            )
-        })
-    };
-    let may = |right: &str| info["permissions"][right] == true;
-    Ok(Source {
-        repository: info["full_name"]
-            .as_str()
-            .ok_or_else(|| {
-                tf!(
-                    "repos/{owner}/{name} did not return a name",
-                    "repos/{owner}/{name} 没有返回名称"
-                )
-            })?
-            .to_owned(),
-        owner_id: number(&info["owner"]["id"])?,
-        repository_id: number(&info["id"])?,
-        default_branch: info["default_branch"].as_str().unwrap_or("main").to_owned(),
-        access: if may("admin") {
-            Some("admin")
-        } else if may("push") {
-            Some("write")
-        } else {
-            None
-        },
-    })
 }
 
 /// Stops unless `head` is the tip of the default branch and is on origin.
@@ -486,25 +570,6 @@ fn ensure_pushed(repo: &Repo, default: &str, head: &str) -> Result<(), String> {
         ));
     }
     Ok(())
-}
-
-/// The text of the file `path` in the registry, or `None` when there is no such file.
-fn contents(repo: &Repo, path: &str) -> Result<Option<String>, String> {
-    let path = format!("repos/{REGISTRY}/contents/{path}");
-    match gh(
-        &repo.top,
-        &[
-            "api",
-            "-H",
-            "Accept: application/vnd.github.raw+json",
-            &path,
-        ],
-        None,
-    ) {
-        Ok(text) => Ok(Some(text + "\n")),
-        Err(error) if error.contains("404") => Ok(None),
-        Err(error) => Err(error),
-    }
 }
 
 /// Whether the user has a fork of the registry named `fork`.
