@@ -78,6 +78,17 @@ jobs:
       - name: Stage packages
         run: node npm/stage.mjs "${GITHUB_REF_NAME#v}" artifacts
       - run: npm install --global npm@11
+      - name: Wait until npm serves the platform packages
+        timeout-minutes: 30
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for name in $(jq -r '.optionalDependencies | keys[]' npm/dist/winc-wp/package.json); do
+            until [ "$(npm view "$name@$version" version --prefer-online 2>/dev/null)" = "$version" ]; do
+              sleep 15
+            done
+          done
+          # Caches of the registry keep the earlier package lists for five minutes.
+          sleep 300
       - name: Publish on npm
         run: npm publish ./npm/dist/winc-wp --provenance --access public
 
