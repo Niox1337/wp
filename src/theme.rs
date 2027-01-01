@@ -175,6 +175,182 @@ const KEYS: &[(&str, &str, &str, &str)] = &[
     ("ansi", "brightWhite", "Terminal color 15", "终端颜色 15"),
 ];
 
+/// The color keys that a theme file leaves out, in the form of [`KEYS`]. Winc derives them from
+/// the colors of the theme.
+const DERIVED: &[(&str, &str, &str, &str)] = &[
+    (
+        "syntax",
+        "variable",
+        "Variables, the value of syntax.property when left out",
+        "变量，省略时等于 syntax.property 的值",
+    ),
+    (
+        "syntax",
+        "parameter",
+        "Parameters, the value of syntax.variable when left out",
+        "参数，省略时等于 syntax.variable 的值",
+    ),
+    (
+        "syntax",
+        "builtin",
+        "Built-in names, the value of syntax.type when left out",
+        "内置名称，省略时等于 syntax.type 的值",
+    ),
+    (
+        "syntax",
+        "constant",
+        "Constants, the value of syntax.builtin when left out",
+        "常量，省略时等于 syntax.builtin 的值",
+    ),
+    (
+        "syntax",
+        "variant",
+        "Enum members, the value of syntax.constant when left out, Winc 0.4.408 or later",
+        "枚举成员，省略时等于 syntax.constant 的值，需要 Winc 0.4.408 或更高版本",
+    ),
+    (
+        "syntax",
+        "namespace",
+        "Namespaces and modules, the value of syntax.type when left out",
+        "命名空间和模块，省略时等于 syntax.type 的值",
+    ),
+    (
+        "syntax",
+        "operator",
+        "Operators, the value of syntax.text when left out",
+        "运算符，省略时等于 syntax.text 的值",
+    ),
+    (
+        "syntax",
+        "tag",
+        "Tags of markup, the value of syntax.keyword when left out",
+        "标记语言的标签，省略时等于 syntax.keyword 的值",
+    ),
+    (
+        "syntax",
+        "attribute",
+        "Attributes of tags, the value of syntax.property when left out",
+        "标签的属性，省略时等于 syntax.property 的值",
+    ),
+    (
+        "syntax",
+        "escape",
+        "Escape sequences in strings, the value of syntax.number when left out",
+        "字符串中的转义序列，省略时等于 syntax.number 的值",
+    ),
+    (
+        "syntax",
+        "macro",
+        "Macros, the value of syntax.decorator when left out",
+        "宏，省略时等于 syntax.decorator 的值",
+    ),
+    (
+        "find",
+        "match",
+        "The background of search results",
+        "查找结果的背景",
+    ),
+    (
+        "find",
+        "current",
+        "The background of the current search result",
+        "当前查找结果的背景",
+    ),
+    (
+        "find",
+        "ruler",
+        "Search results in the scroll bar",
+        "滚动条中的查找结果",
+    ),
+    (
+        "terminal",
+        "foreground",
+        "Text in the terminal",
+        "终端中的文字",
+    ),
+    (
+        "terminal",
+        "background",
+        "The background of the terminal",
+        "终端的背景",
+    ),
+    (
+        "terminal",
+        "cursor",
+        "The cursor of the terminal",
+        "终端的光标",
+    ),
+    (
+        "terminal",
+        "cursorText",
+        "The character under the cursor of the terminal",
+        "终端光标下的字符",
+    ),
+    (
+        "terminal",
+        "selection",
+        "The background of selected text in the terminal",
+        "终端中选中文本的背景",
+    ),
+    (
+        "editor",
+        "caret",
+        "The cursor of the editor",
+        "编辑器的光标",
+    ),
+    (
+        "editor",
+        "currentLine",
+        "The background of the line with the cursor",
+        "光标所在行的背景",
+    ),
+    (
+        "editor",
+        "selectionInactive",
+        "The background of selected text when the editor is not focused",
+        "编辑器没有焦点时选中文本的背景",
+    ),
+    (
+        "editor",
+        "occurrence",
+        "The background of other places that read the symbol at the cursor",
+        "光标处符号其他读取位置的背景",
+    ),
+    (
+        "editor",
+        "occurrenceWrite",
+        "The background of places that write the symbol at the cursor, Winc 0.4.408 or later",
+        "光标处符号写入位置的背景，需要 Winc 0.4.408 或更高版本",
+    ),
+    (
+        "editor",
+        "matchBrace",
+        "The background of matching brackets",
+        "匹配括号的背景",
+    ),
+    ("editor", "indentGuide", "Indent guides", "缩进参考线"),
+    (
+        "editor",
+        "indentGuideActive",
+        "The indent guide of the block with the cursor",
+        "光标所在代码块的缩进参考线",
+    ),
+];
+
+/// The members next to `colors` in a theme file that color single kinds of tokens.
+const TOKENS: &[(&str, &str, &str)] = &[
+    (
+        "syntaxStyles",
+        "bold, italic, bold italic or plain for a key of syntax, such as {\"comment\": \"italic\"}",
+        "为 syntax 的键指定 bold、italic、bold italic 或 plain，例如 {\"comment\": \"italic\"}",
+    ),
+    (
+        "semanticTokenColors",
+        "A color, or {foreground, fontStyle, bold, italic}, for a kind of token from the language server, such as {\"variable.readonly:rust\": \"#C586C0\"}",
+        "为语言服务器给出的标记类别指定颜色或 {foreground, fontStyle, bold, italic}，例如 {\"variable.readonly:rust\": \"#C586C0\"}",
+    ),
+];
+
 pub const SPEC: Spec = Spec {
     usage: "wp theme NAME [FOLDER] [--from dark|light|BUILT-IN]  or  wp theme --keys",
     positionals: 2,
@@ -192,16 +368,18 @@ fn help() -> String {
             (
                 t!("What it does", "功能"),
                 &tf!(
-                    "Writes themes/NAME.json with every color key and the values of a built-in theme of Winc, and\n\
-                     adds it to contributes.themes. NAME is the display name. --from takes dark, light or one of\n\
+                    "Writes themes/NAME.json with the basic color keys and the values of a built-in theme of Winc,\n\
+                     and adds it to contributes.themes. NAME is the display name. --from takes dark, light or one of\n\
                      {}.\n\
-                     The theme keeps the built-in theme as its base. Change the lines you want to differ.\n\
+                     The theme keeps the built-in theme as its base. Change the lines you want to differ. The other\n\
+                     color keys follow the basic ones until you add them.\n\
                      \n\
                      --keys lists the color keys and what each one colors.",
-                    "写入 themes/NAME.json，包含每个颜色键以及 Winc 某个内置主题的值，并把它加入\n\
+                    "写入 themes/NAME.json，包含基本颜色键以及 Winc 某个内置主题的值，并把它加入\n\
                      contributes.themes。NAME 是显示名称。--from 可以是 dark、light 或下列之一：\n\
                      {}。\n\
-                     主题以这个内置主题为 base。修改你想要不同的行即可。\n\
+                     主题以这个内置主题为 base。修改你想要不同的行即可。其他颜色键在你添加之前跟随\n\
+                     基本颜色。\n\
                      \n\
                      --keys 列出颜色键以及每个键给什么着色。",
                     names.join(", ")
@@ -314,12 +492,23 @@ fn keys(json: bool) -> ExitCode {
         _ => format!("{group}.{key}"),
     };
     if json {
-        let keys: Vec<Value> = (KEYS.iter())
+        let keys: Vec<Value> = (KEYS.iter().chain(DERIVED))
             .map(|&(group, key, what, _)| json!({ "key": name(group, key), "colors": what }))
             .collect();
-        println!("{}", json!({ "keys": keys }));
+        let tokens: Vec<Value> = (TOKENS.iter())
+            .map(|(key, what, _)| json!({ "key": key, "colors": what }))
+            .collect();
+        println!("{}", json!({ "keys": keys, "tokens": tokens }));
         return ExitCode::SUCCESS;
     }
+    let width = (KEYS.iter().chain(DERIVED))
+        .map(|(group, key, ..)| name(group, key).len())
+        .max()
+        .unwrap_or(0);
+    let print = |key: &str, what: &str| {
+        let pad = " ".repeat(width.saturating_sub(key.len()));
+        println!("  {}{pad}  {}", style::code(key), style::dim(what));
+    };
     style::section(
         t!("Color keys", "颜色键"),
         t!(
@@ -327,18 +516,28 @@ fn keys(json: bool) -> ExitCode {
             "每个键都放在主题文件的 colors 下。"
         ),
     );
-    let width = KEYS
-        .iter()
-        .map(|(group, key, ..)| name(group, key).len())
-        .max();
     for &(group, key, english, chinese) in KEYS {
-        let key = name(group, key);
-        let pad = " ".repeat(width.unwrap_or(0) - key.len());
-        println!(
-            "  {}{pad}  {}",
-            style::code(&key),
-            style::dim(t!(english, chinese))
-        );
+        print(&name(group, key), t!(english, chinese));
+    }
+    style::section(
+        t!("Derived color keys", "派生的颜色键"),
+        t!(
+            "These also go under colors. They follow the keys above until the theme sets them.",
+            "同样放在 colors 下。主题没有设置时，它们跟随上面的键。"
+        ),
+    );
+    for &(group, key, english, chinese) in DERIVED {
+        print(&name(group, key), t!(english, chinese));
+    }
+    style::section(
+        t!("Token colors and styles", "标记的颜色和样式"),
+        t!(
+            "These go next to colors in the theme file. Winc 0.4.408 or later.",
+            "与 colors 并列，放在主题文件中。需要 Winc 0.4.408 或更高版本。"
+        ),
+    );
+    for &(key, english, chinese) in TOKENS {
+        print(key, t!(english, chinese));
     }
     println!();
     ExitCode::SUCCESS
