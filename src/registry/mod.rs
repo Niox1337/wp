@@ -344,11 +344,13 @@ fn references(manifest: &Value, files: &BTreeMap<String, Vec<u8>>, problems: &mu
                 .map(str::to_owned),
         );
     }
-    paths.extend(
-        contributed(manifest, "fileIcons")
-            .filter_map(|item| item["icon"].as_str())
-            .map(str::to_owned),
-    );
+    for key in ["fileIcons", "directoryIcons"] {
+        paths.extend(
+            contributed(manifest, key)
+                .filter_map(|item| item["icon"].as_str())
+                .map(str::to_owned),
+        );
+    }
     for path in paths {
         if !files.contains_key(&path) {
             problems.push(tf!(

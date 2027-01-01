@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::args::{self, Args, Spec};
 use crate::build::{self, shown};
+use crate::explain::built_in_language;
 use crate::lang::{t, tf};
 use crate::plugin::language_tag;
 use crate::project::{Kind, Project};
@@ -702,8 +703,10 @@ fn activation(manifest: &Value, main: &Value) -> Value {
             "triggerCharacters": sorted(&completion["triggerCharacters"]),
         });
     }
-    if let Some(formatting) = main.get("formatting") {
-        signature["formatting"] = json!({ "languages": sorted(&formatting["languages"]) });
+    for key in ["formatting", "hover"] {
+        if let Some(section) = main.get(key) {
+            signature[key] = json!({ "languages": sorted(&section["languages"]) });
+        }
     }
     for key in ["worktrees", "messages"] {
         if main[key] == true {
@@ -717,6 +720,9 @@ fn activation(manifest: &Value, main: &Value) -> Value {
         };
         if let Some(opens) = page.get("opens") {
             signature["pages"][id]["opens"] = sorted(opens);
+            if page["openWithOnly"] == true {
+                signature["pages"][id]["openWithOnly"] = json!(true);
+            }
         }
         if let Some(preview) = page.get("preview") {
             signature["pages"][id]["preview"] = json!({
@@ -796,7 +802,14 @@ fn sample_names(manifest: &Value) -> Vec<String> {
     }
     let mut declared: Vec<String> = Vec::new();
     for item in list("languages") {
-        declared.extend(item.get("id").and_then(Value::as_str).map(str::to_owned));
+        if let Some(id) = item.get("id").and_then(Value::as_str) {
+            let known = if built_in_language(id) {
+                &mut languages
+            } else {
+                &mut declared
+            };
+            known.push(id.to_owned());
+        }
         names.extend(extensions(&item));
         names.extend(strings(item.get("fileNames")));
     }

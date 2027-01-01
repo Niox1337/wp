@@ -71,21 +71,21 @@ fn describe(value: &Value, starts: &[Start], code: bool, debugs: bool) -> Permis
             .to_owned(),
             Some(
                 t!(
-                    "Use \"file\" instead, which covers only the workspace folder, unless the plugin needs files outside it",
-                    "改用只覆盖工作区目录的 \"file\"，除非插件需要访问工作区以外的文件"
+                    "Use \"file\" instead, which covers only the folders of the workspace, unless the plugin needs files outside them",
+                    "改用只覆盖工作区内目录的 \"file\"，除非插件需要访问工作区以外的文件"
                 )
                 .to_owned(),
             ),
         ),
         Some("file") => (
             t!(
-                "Reading and writing files inside the workspace folder",
-                "读写工作区目录内的文件"
+                "Reading and writing files inside the workspace folder and the folders the user adds to it",
+                "读写工作区目录和用户添加的目录内的文件"
             )
             .to_owned(),
             t!(
-                "Read and write files in the workspace folder",
-                "读写工作区目录内的文件"
+                "Read and write files in the workspace folder and folders you add to it",
+                "读写工作区目录及你添加的目录内的文件"
             )
             .to_owned(),
             None,
@@ -118,13 +118,13 @@ fn describe(value: &Value, starts: &[Start], code: bool, debugs: bool) -> Permis
         ),
         Some("commands") => (
             t!(
-                "Running editor commands and typing keys into the editor",
-                "执行编辑器命令，向编辑区输入按键"
+                "Running editor commands, typing keys into the editor, setting its selections and restarting language servers",
+                "执行编辑器命令，向编辑区输入按键，设置选区，重启语言服务器"
             )
             .to_owned(),
             t!(
-                "Run editor commands and type keys into the editor",
-                "执行编辑器命令，向编辑区输入按键"
+                "Run editor commands, send keystrokes, set selections and restart language servers",
+                "执行编辑器命令、输入按键、设置选区和重启语言服务器"
             )
             .to_owned(),
             None,
