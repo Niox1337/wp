@@ -185,6 +185,8 @@ before its tag, `--version` with the same version continues it.
 `wp publish` fills in the registration file from the manifest and the GitHub repository and opens the pull
 request in the Winc Registry with a link to the run that built the programs. It updates the pull request
 when one for the plugin is still open. `--run URL` names the run when another workflow made the release.
+Before that it downloads the archives in `main.binaries` and the artifacts of the run, and stops when an
+archive holds a file that the run did not build.
 
 Both check the committed files against the current schemas and rules of the registry and stop when it would
 reject them. The flags of `wp publish` also deprecate, unlist or transfer a plugin, and `--status` shows the

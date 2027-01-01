@@ -19,6 +19,7 @@ use crate::git::{Repo, gh};
 use crate::lang::{t, tf};
 use crate::project::{Kind, Project};
 use crate::registry::{self, REGISTRY, Source, api, contents, source};
+use crate::release::actions;
 use crate::steps::Steps;
 use crate::{style, version};
 
@@ -61,12 +62,14 @@ fn help() -> String {
                 t!(
                     "Needs the plugin in plugins/<folder> of a public GitHub repository, committed and pushed to the\n\
                      default branch. Runs wp check, wp test and the checks of the registry on the committed files,\n\
-                     prints the registration file and the pull request, and asks before it forks the registry and\n\
-                     opens the pull request. While an earlier one for the plugin is open, it updates that one.",
+                     downloads the prebuilt programs of a code plugin and compares them with the GitHub Actions run\n\
+                     that built them, prints the registration file and the pull request, and asks before it forks\n\
+                     the registry and opens the pull request. While an earlier one for the plugin is open, it\n\
+                     updates that one.",
                     "要求插件位于公开 GitHub 仓库的 plugins/<folder> 中，并且已提交、推送到默认分支。\n\
-                     运行 wp check 和 wp test，用 Winc Registry 的规则检查已提交的文件，打印登记\n\
-                     文件和 PR，在 fork Winc Registry 并创建 PR 之前先询问你。这个插件已有打开的\n\
-                     PR 时，更新那个 PR。"
+                     运行 wp check 和 wp test，用 Winc Registry 的规则检查已提交的文件，下载代码插件的\n\
+                     预编译程序，并与构建它们的 GitHub Actions 运行核对。之后打印登记文件和 PR，在 fork\n\
+                     Winc Registry 并创建 PR 之前先询问你。这个插件已有打开的 PR 时，更新那个 PR。"
                 ),
             ),
             (
@@ -497,9 +500,15 @@ fn unversioned(branch: &str) -> &str {
         .map_or(branch, |(at, _)| &branch[..at])
 }
 
-/// The address of the GitHub Actions run that built the programs of a community code plugin:
+/// Compares the archives of a community code plugin with the GitHub Actions run that built them:
 /// `--run`, otherwise the one that `wp release` wrote into the message of the tagged commit.
-fn built_by(context: &Context, source: &Source, args: &Args) -> Result<Option<String>, String> {
+/// Returns the sentence about it for the pull request, without the full stop.
+fn built_by(
+    context: &Context,
+    source: &Source,
+    args: &Args,
+    steps: &mut Steps,
+) -> Result<Option<String>, String> {
     let Context { project, repo, .. } = context;
     if project.kind() != Kind::Code || source.official() {
         return Ok(None);
@@ -541,7 +550,23 @@ fn built_by(context: &Context, source: &Source, args: &Args) -> Result<Option<St
     if run["conclusion"] != "success" {
         return Err(tf!("the run {url} did not succeed", "运行 {url} 没有成功"));
     }
-    Ok(Some(url))
+    let built = format!("Programs built by [GitHub Actions]({url})");
+    if actions::compare(project, repo, repository, id)? {
+        steps.done(&tf!(
+            "the programs in main.binaries are those of {url}",
+            "main.binaries 中的程序与 {url} 构建的一致"
+        ));
+        return Ok(Some(format!(
+            "{built}, every file in the archives matches its artifacts"
+        )));
+    }
+    steps.say(&tf!(
+        "  {url} has no artifacts, or GitHub deleted them, so the programs were not compared. The pull request says so",
+        "  {url} 没有 artifact，或 GitHub 已将其删除，因此没有核对程序。PR 中会注明这一点"
+    ));
+    Ok(Some(format!(
+        "{built}, not compared with the archives because the run has no artifacts"
+    )))
 }
 
 fn user(repo: &Repo) -> Result<Value, String> {

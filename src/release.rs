@@ -1,6 +1,6 @@
 //! `wp release`: prepares a new version of a plugin in its own repository.
 
-mod actions;
+pub mod actions;
 pub mod archive;
 
 use std::cmp::Ordering;
@@ -523,7 +523,7 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
             ),
             &[],
             false,
-            || verify(&packed, &repo.top),
+            || verify(&packed),
         )?;
     }
 
@@ -873,40 +873,41 @@ fn pack(
 }
 
 /// Downloads every archive from its address and compares the SHA-256 and the size.
-fn verify(packed: &[Packed], dir: &Path) -> Result<(), String> {
+fn verify(packed: &[Packed]) -> Result<(), String> {
     for archive in packed {
         let download = archive.file.with_extension("download");
-        let result = capture(
-            "curl",
-            dir,
-            &[
-                "-fsSL",
-                "--max-time",
-                "600",
-                "-o",
-                &download.to_string_lossy(),
-                &archive.url,
-            ],
-            None,
-        )
-        .and_then(|_| fs::read(&download).map_err(|error| error.to_string()));
-        let _ = fs::remove_file(&download);
-        let bytes = result.map_err(|error| {
-            tf!(
-                "cannot download {}: {error}",
-                "无法下载 {}：{error}",
-                archive.url
-            )
-        })?;
-        if bytes.len() as u64 != archive.size || archive::sha256(&bytes) != archive.sha256 {
-            return Err(tf!(
-                "{} does not match the archive that was uploaded (size {}, SHA-256 {})",
-                "{} 与上传的归档不一致（大小 {}，SHA-256 {}）",
-                archive.url,
-                bytes.len(),
-                archive::sha256(&bytes)
-            ));
-        }
+        fetch(&archive.url, archive.size, &archive.sha256, &download)?;
     }
     Ok(())
+}
+
+/// Downloads an archive of `main.binaries` by way of the file `download`, which is removed again,
+/// and stops when its size or SHA-256 differs.
+fn fetch(url: &str, size: u64, sha256: &str, download: &Path) -> Result<Vec<u8>, String> {
+    let result = capture(
+        "curl",
+        Path::new("."),
+        &[
+            "-fsSL",
+            "--max-time",
+            "600",
+            "-o",
+            &download.to_string_lossy(),
+            url,
+        ],
+        None,
+    )
+    .and_then(|_| fs::read(download).map_err(|error| error.to_string()));
+    let _ = fs::remove_file(download);
+    let bytes =
+        result.map_err(|error| tf!("cannot download {url}: {error}", "无法下载 {url}：{error}"))?;
+    let found = archive::sha256(&bytes);
+    if bytes.len() as u64 != size || found != sha256 {
+        return Err(tf!(
+            "{url} does not match main.binaries (size {}, SHA-256 {found})",
+            "{url} 与 main.binaries 不一致（大小 {}，SHA-256 {found}）",
+            bytes.len()
+        ));
+    }
+    Ok(bytes)
 }

@@ -23,8 +23,8 @@ pub struct Verified {
     pub warnings: usize,
     pub tests: usize,
     permissions: Vec<Permission>,
-    /// The GitHub Actions run that built the programs.
-    pub run: Option<String>,
+    /// The sentence about the GitHub Actions run that built the programs.
+    pub built: Option<String>,
 }
 
 /// Runs `wp check`, `wp test` and the review of the registry on the commit `head`, and stops when
@@ -79,7 +79,7 @@ pub fn verify(
         warnings,
         tests,
         permissions,
-        run: built_by(context, source, args)?,
+        built: built_by(context, source, args, steps)?,
     })
 }
 
@@ -383,8 +383,8 @@ fn pull_request(request: &Request) -> (String, String) {
             list(commands),
             list(permissions),
             list(tools),
-            (verified.run.iter())
-                .map(|run| format!("\n- Programs built by [GitHub Actions]({run})"))
+            (verified.built.iter())
+                .map(|built| format!("\n- {built}"))
                 .collect::<String>(),
         ),
         &format!(

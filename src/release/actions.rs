@@ -2,10 +2,15 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
+use zip::ZipArchive;
+
+use super::{archive, fetch};
 use crate::git::{Repo, gh};
 use crate::lang::{t, tf};
 use crate::project::Project;
@@ -59,6 +64,7 @@ pub fn programs(
     keys: &[String],
 ) -> Result<(String, Vec<PathBuf>), String> {
     let path = format!("repos/{repository}/actions/runs?head_sha={commit}&per_page=100");
+    let plugin = project.folder.file_name().unwrap_or_default();
     let started = Instant::now();
     let mut tried = BTreeSet::new();
     loop {
@@ -70,7 +76,10 @@ pub fn programs(
         for run in runs.iter().filter(|run| run["conclusion"] == "success") {
             let id = run["id"].to_string();
             if tried.insert(id.clone())
-                && let Some(programs) = download(project, repo, repository, &id, keys)?
+                && let Some(files) = download(project, repo, repository, &id)?
+                && let Some(programs) = (keys.iter())
+                    .map(|key| pick(&files, key, Path::new(plugin)))
+                    .collect::<Result<Option<Vec<_>>, _>>()?
             {
                 let url = format!("https://github.com/{repository}/actions/runs/{id}");
                 return Ok((url, programs));
@@ -109,19 +118,88 @@ pub fn programs(
     }
 }
 
-/// Downloads the artifacts of a run. `None` when they lack a program.
+/// Compares the archives of `main.binaries` with the artifacts of a run. An archive matches when
+/// it is one of the files in the artifacts, or when every file in it is. Returns false when the
+/// run has no artifacts.
+pub fn compare(
+    project: &Project,
+    repo: &Repo,
+    repository: &str,
+    run: &str,
+) -> Result<bool, String> {
+    let Some(files) = download(project, repo, repository, run)? else {
+        return Ok(false);
+    };
+    let built = (files.iter())
+        .map(|file| fs::read(file).map(|bytes| archive::sha256(&bytes)))
+        .collect::<Result<BTreeSet<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    let mut others = Vec::new();
+    let binaries = project.manifest()["main"]["binaries"].as_object();
+    for (key, item) in binaries.into_iter().flatten() {
+        let sha256 = item["sha256"].as_str().unwrap_or_default();
+        let bytes = fetch(
+            item["url"].as_str().unwrap_or_default(),
+            item["size"].as_u64().unwrap_or_default(),
+            sha256,
+            &project
+                .folder
+                .join(".winc-bin")
+                .join(format!("{key}.download")),
+        )?;
+        if !built.contains(sha256) {
+            let strange = strangers(&bytes, &built).map_err(|error| format!("{key}: {error}"))?;
+            others.extend(strange.iter().map(|name| format!("{key}: {name}")));
+        }
+    }
+    if others.is_empty() {
+        return Ok(true);
+    }
+    Err(tf!(
+        "these files in the archives of main.binaries are not in the artifacts of \
+         https://github.com/{repository}/actions/runs/{run}:\n  {}\n  Make a new version with wp release, which \
+         takes the programs from GitHub Actions, or pass --run with the address of the run that built them",
+        "main.binaries 的归档中，这些文件不在 https://github.com/{repository}/actions/runs/{run} 的 artifact 里：\
+         \n  {}\n  请用 wp release 发布新版本，它会从 GitHub Actions 取用程序，或用 --run 传入构建这些程序的那次运行的地址",
+        others.join("\n  ")
+    ))
+}
+
+/// The files in the ZIP `bytes` whose SHA-256 is not in `built`.
+fn strangers(bytes: &[u8], built: &BTreeSet<String>) -> Result<Vec<String>, String> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|error| error.to_string())?;
+    let mut names = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|error| error.to_string())?;
+        if entry.is_dir() {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        if !built.contains(&archive::sha256(&bytes)) {
+            let name = entry.name().map_err(|error| error.to_string())?;
+            names.push(name.into_owned());
+        }
+    }
+    Ok(names)
+}
+
+/// Downloads the artifacts of a run and returns their files. `None` when it has none, or none
+/// that GitHub still keeps.
 fn download(
     project: &Project,
     repo: &Repo,
     repository: &str,
     run: &str,
-    keys: &[String],
 ) -> Result<Option<Vec<PathBuf>>, String> {
     let listed = api(
         repo,
-        &format!("repos/{repository}/actions/runs/{run}/artifacts"),
+        &format!("repos/{repository}/actions/runs/{run}/artifacts?per_page=100"),
     )?;
-    if listed["total_count"] == 0 {
+    let kept = |artifact: &Value| artifact["expired"] == false;
+    if !(listed["artifacts"].as_array()).is_some_and(|list| list.iter().any(kept)) {
         return Ok(None);
     }
     let folder = project.folder.join(".winc-bin").join(format!("run-{run}"));
@@ -141,10 +219,7 @@ fn download(
     )?;
     let mut files = Vec::new();
     walk(&folder, &mut files);
-    let plugin = project.folder.file_name().unwrap_or_default();
-    keys.iter()
-        .map(|key| pick(&files, key, Path::new(plugin)))
-        .collect()
+    Ok(Some(files))
 }
 
 /// The file for `key`. Of several, the one below a folder with the name of the plugin folder,
@@ -186,5 +261,25 @@ fn walk(folder: &Path, files: &mut Vec<PathBuf>) {
         } else {
             files.push(path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    #[test]
+    fn names_the_files_that_the_run_did_not_build() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for name in ["tool", "extra"] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(name.as_bytes()).unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        let built = BTreeSet::from([archive::sha256(b"tool")]);
+        assert_eq!(strangers(&bytes, &built).unwrap(), ["extra"]);
     }
 }

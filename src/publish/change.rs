@@ -441,7 +441,7 @@ fn transferred(
     let Verified {
         warnings,
         tests,
-        run,
+        built,
         ..
     } = verify(context, &source, &head, args, steps)?;
     let mut text = text.to_owned();
@@ -465,7 +465,7 @@ fn transferred(
             source.repository
         ));
     }
-    notes.extend(run.map(|run| format!("Programs built by [GitHub Actions]({run}).")));
+    notes.extend(built.map(|built| format!("{built}.")));
     Ok(Edit {
         text: transfer(&text, owner_id, repository_id),
         title: format!("Transfer {id} to {}", source.repository),
