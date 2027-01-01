@@ -62,7 +62,7 @@ pub fn required<'a>(project: &'a Project, entry: &'a Value) -> Vec<&'a str> {
         .into_iter()
         .filter_map(Value::as_array)
         .flatten()
-        .filter_map(|item| item["program"].as_str())
+        .filter_map(|item| for_platform(&item["program"]))
         .collect()
 }
 

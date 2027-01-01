@@ -20,7 +20,9 @@ pub const EXIT_GRACE: Duration = Duration::from_secs(2);
 /// How long the idle CPU time is measured.
 const IDLE: Duration = Duration::from_secs(1);
 /// The Winc version reported to the process.
-const WINC_VERSION: &str = "0.4.0";
+const WINC_VERSION: &str = "0.4.408";
+/// The colors and fonts reported to the process.
+const APPEARANCE: &str = include_str!("appearance.json");
 /// The lines of the large document sent to a process that follows documents, about 2.5 MB.
 const LARGE_LINES: usize = 208_000;
 
@@ -48,6 +50,8 @@ pub fn initialize(project: &Project, workspace: &Workspace) -> Value {
             ))
         })
         .collect();
+    let appearance: Value =
+        serde_json::from_str(APPEARANCE).expect("appearance.json is valid JSON");
     json!({
         "method": "winc/initialize",
         "params": {
@@ -59,6 +63,7 @@ pub fn initialize(project: &Project, workspace: &Workspace) -> Value {
             "settings": settings,
             "workspace": { "path": workspace.root.to_string_lossy(), "remote": null },
             "folders": [],
+            "appearance": appearance,
             "capabilities": capabilities(),
         },
     })
@@ -252,7 +257,7 @@ impl Smoke<'_> {
                 );
                 self.step(name, |smoke| {
                     let started = Instant::now();
-                    let click = json!({ "page": id, "tab": tab, "id": button });
+                    let click = json!({ "page": id, "tab": tab, "id": button, "modifiers": [] });
                     let message = json!({ "method": "winc/click", "params": click });
                     smoke.report.coverage.sent(&message);
                     smoke.session.send(message)?;
@@ -299,7 +304,8 @@ impl Smoke<'_> {
         Ok(opened(document, path, &language, &text))
     }
 
-    /// Opens, changes and closes a sample document and asks for completion and formatting in it.
+    /// Opens, changes and closes a sample document and asks for completion, formatting and the
+    /// hover text in it.
     fn documents(&mut self) -> Result<(), Halt> {
         let manifest = self.project.manifest();
         let completion = manifest
@@ -311,8 +317,11 @@ impl Smoke<'_> {
                 value["languages"].clone()
             }),
         );
-        if languages.is_empty() {
-            languages = formats.clone();
+        let hovers = strings(&manifest["main"]["hover"]["languages"]);
+        for other in [&formats, &hovers] {
+            if languages.is_empty() {
+                languages.clone_from(other);
+            }
         }
         let patterns = strings(&manifest["main"]["documentPatterns"]);
         if languages.is_empty() && patterns.is_empty() {
@@ -375,10 +384,8 @@ impl Smoke<'_> {
                 Ok(completion_failure(&response))
             })?;
         }
-        if formats
-            .iter()
-            .any(|format| format == "*" || format == language)
-        {
+        let covers = |list: &[String]| list.iter().any(|each| each == "*" || each == language);
+        if covers(&formats) {
             let formats = t!(
                 "formatting answers with edits or null",
                 "格式化回答编辑或 null"
@@ -393,6 +400,23 @@ impl Smoke<'_> {
                 let (response, took) = smoke.call("winc/format", params)?;
                 smoke.record(took);
                 Ok(format_failure(&response))
+            })?;
+        }
+        if covers(&hovers) {
+            let hovers = t!(
+                "hover answers with contents or null",
+                "悬停回答 contents 或 null"
+            );
+            self.step(hovers, |smoke| {
+                let params = json!({
+                    "document": document,
+                    "revision": 2,
+                    "position": { "line": 1, "column": 2 },
+                    "contents": [{ "kind": "markdown", "value": "sample text" }],
+                });
+                let (response, took) = smoke.call("winc/hover", params)?;
+                smoke.record(took);
+                Ok(hover_failure(&response))
             })?;
         }
         self.step(t!("document is closed", "文档能关闭"), |smoke| {
@@ -840,6 +864,26 @@ fn format_failure(response: &Value) -> Option<String> {
         "edits[{wrong}] is not {{start, end, text}} with {{line, column}} positions",
         "edits[{wrong}] 不是带有 {{line, column}} 位置的 {{start, end, text}}"
     ))
+}
+
+/// What is wrong with the answer to `winc/hover`.
+fn hover_failure(response: &Value) -> Option<String> {
+    if let Some(error) = response.get("error") {
+        return Some(tf!("answered with the error {error}", "回答了错误 {error}"));
+    }
+    let result = &response["result"];
+    let valid = |item: &Value| {
+        (item["kind"] == "markdown" || item["kind"] == "plaintext") && item["value"].is_string()
+    };
+    let fits = result.is_null()
+        || (result["contents"].as_array()).is_some_and(|contents| contents.iter().all(valid));
+    (!fits).then(|| {
+        tf!(
+            "the result is not null or an object whose contents are {{kind, value}} with the kind markdown or plaintext: {}",
+            "结果不是 null，也不是 contents 由 kind 为 markdown 或 plaintext 的 {{kind, value}} 组成的对象：{}",
+            compact(result)
+        )
+    })
 }
 
 fn strings(value: &Value) -> Vec<String> {

@@ -57,13 +57,14 @@ fn help() -> String {
                 t!(
                     "The plugin is built like wp build, started, and sent winc/initialize. Then wp opens each\n\
                     page, waits for its render, checks the nodes, clicks every button and closes the page. It\n\
-                    opens, changes and closes a document and asks for completion when the manifest follows\n\
-                    documents or completes, sends every main: action, answers an unknown request, and asks the\n\
-                    process to exit. Requests of the process for winc/readFile are answered from\n\
-                    tests/<plugin folder>/project when it exists, otherwise from a temporary folder.",
+                    opens, changes and closes a document when the manifest follows documents, asks for\n\
+                    completion, formatting and hover text when it declares them, sends every main: action,\n\
+                    answers an unknown request, and asks the process to exit. Requests of the process for\n\
+                    winc/readFile are answered from tests/<plugin folder>/project when it exists, otherwise\n\
+                    from a temporary folder.",
                     "wp 会像 wp build 那样构建插件，启动它，并发送 winc/initialize。然后 wp 打开每个页面，等待它渲染，\n\
-                    检查节点，点击每个按钮，再关闭页面。当清单跟随文档或声明了补全时，wp 还会打开、修改并关闭一个\n\
-                    文档，并请求补全。wp 会发送每个 main: 动作，回答未知请求，并要求进程退出。进程发出的\n\
+                    检查节点，点击每个按钮，再关闭页面。当清单跟随文档时，wp 还会打开、修改并关闭一个文档，\n\
+                    并在清单声明了补全、格式化或悬停时发出相应的请求。wp 会发送每个 main: 动作，回答未知请求，并要求进程退出。进程发出的\n\
                     winc/readFile 请求，在 tests/<插件目录>/project 存在时从中读取，否则从临时目录读取。"
                 ),
             ),

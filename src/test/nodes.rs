@@ -7,6 +7,9 @@ use serde_json::{Map, Value};
 use super::capabilities;
 use crate::lang::{t, tf};
 
+/// The most entries `selectionMenu` of a `winc/render` may have.
+const SELECTION_ITEMS: usize = 8;
+
 /// The problems of the `params` of a `winc/render`.
 pub fn check_render(params: &Value) -> Vec<String> {
     let mut checker = Checker::default();
@@ -20,6 +23,9 @@ pub fn check_render(params: &Value) -> Vec<String> {
             }
         }
         None => checker.problem("", t!("nodes is not an array", "nodes 不是数组").to_owned()),
+    }
+    for message in selection_menu(&params["selectionMenu"]) {
+        checker.problem("", message);
     }
     let counts = [
         (
@@ -150,7 +156,13 @@ impl Checker {
             | "canvas" => true,
             "code" => flag("editable"),
             "link" => !map.contains_key("url"),
-            "box" => flag("click") || flag("activate") || flag("drop"),
+            "box" => {
+                flag("click")
+                    || flag("activate")
+                    || flag("drop")
+                    || (map.get("menu").and_then(Value::as_array))
+                        .is_some_and(|menu| !menu.is_empty())
+            }
             _ => false,
         };
         match map.get("id") {
@@ -258,7 +270,10 @@ impl Checker {
                 }
             }
             "select" => {
-                let key = if map.get("kind").is_none_or(|kind| kind == "dropdown") {
+                let key = if map
+                    .get("kind")
+                    .is_none_or(|kind| kind == "dropdown" || kind == "menu")
+                {
                     "dropdown"
                 } else {
                     "options"
@@ -316,12 +331,110 @@ impl Checker {
         for key in ["label", "placeholder", "alt", "caption"] {
             check(&tf!("the {key} length", "{key} 的长度"), chars(key), "text");
         }
-        if kind == "tree" {
-            let list = map.get("items").and_then(Value::as_array);
-            found.extend(tree_items(list.map_or(&[], Vec::as_slice)));
+        match kind {
+            "tree" => {
+                let list = map.get("items").and_then(Value::as_array);
+                found.extend(tree_items(list.map_or(&[], Vec::as_slice)));
+                found.extend(tree_menus(map.get("menus")));
+            }
+            "box" => found.extend(menu(map.get("menu"), "box menu")),
+            _ => {}
         }
         found
     }
+}
+
+/// The problem of `id` as the identifier at `at`.
+fn id_problem(id: &Value, at: &str) -> Option<String> {
+    let length = id.as_str().map_or(0, |id| id.chars().count());
+    if length == 0 {
+        return Some(tf!("{at} has no id string", "{at} 没有 id 字符串"));
+    }
+    over(
+        &tf!("the id length of {at}", "{at} 的 id 长度"),
+        length,
+        "id",
+    )
+}
+
+/// The problems of `selectionMenu`, with any of which Winc refuses the whole render.
+fn selection_menu(value: &Value) -> Vec<String> {
+    if value.is_null() {
+        return Vec::new();
+    }
+    let Some(items) = (value.as_array()).filter(|items| items.len() <= SELECTION_ITEMS) else {
+        return vec![tf!(
+            "selectionMenu is not an array of at most {SELECTION_ITEMS} entries",
+            "selectionMenu 不是最多 {SELECTION_ITEMS} 项的数组"
+        )];
+    };
+    let mut found = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let at = format!("selectionMenu[{index}]");
+        found.extend(id_problem(&item["id"], &at));
+        if !item["text"].is_string() {
+            found.push(tf!("{at} has no text string", "{at} 没有 text 字符串"));
+        }
+    }
+    found
+}
+
+/// The problems of the context menu `value` at `at`, with any of which Winc leaves out the node.
+fn menu(value: Option<&Value>, at: &str) -> Vec<String> {
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Vec::new();
+    };
+    let Some(items) = value.as_array() else {
+        return vec![tf!("{at} is not an array", "{at} 不是数组")];
+    };
+    let count = tf!("the number of entries of {at}", "{at} 的项数");
+    let mut found: Vec<String> = over(&count, items.len(), "nodeMenu").into_iter().collect();
+    let mut ids = HashSet::new();
+    for (index, item) in items.iter().enumerate() {
+        let at = format!("{at}[{index}]");
+        found.extend(id_problem(&item["id"], &at));
+        if let Some(id) = item["id"].as_str()
+            && !ids.insert(id)
+        {
+            found.push(tf!(
+                "{at} repeats the id \"{id}\"",
+                "{at} 重复了 id \"{id}\""
+            ));
+        }
+        if item["title"]
+            .as_str()
+            .is_none_or(|title| title.trim().is_empty())
+        {
+            found.push(tf!("{at} has no title", "{at} 没有 title"));
+        }
+        if !(item["disabled"].is_null() || item["disabled"].is_boolean()) {
+            found.push(tf!(
+                "disabled of {at} is not true or false",
+                "{at} 的 disabled 不是 true 或 false"
+            ));
+        }
+    }
+    found
+}
+
+/// The problems of the named context menus of a `tree` node.
+fn tree_menus(value: Option<&Value>) -> Vec<String> {
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Vec::new();
+    };
+    let Some(menus) = value.as_object() else {
+        return vec![t!("tree menus is not an object", "tree 的 menus 不是对象").to_owned()];
+    };
+    let count = t!("the number of tree menus", "tree 菜单的数量");
+    let mut found: Vec<String> = over(count, menus.len(), "treeMenus").into_iter().collect();
+    for (name, items) in menus {
+        let at = format!("tree menus.{name}");
+        if items.is_null() {
+            found.push(tf!("{at} is not an array", "{at} 不是数组"));
+        }
+        found.extend(menu(Some(items), &at));
+    }
+    found
 }
 
 /// The problems of the items of a `tree` node, which Winc leaves out with their children: an id
@@ -359,10 +472,19 @@ fn tree_items(items: &[Value]) -> Vec<String> {
                 "tree {at} 重复了 id \"{id}\""
             ));
         }
-        match item["text"].as_str() {
+        let text = match &item["spans"] {
+            Value::Array(spans) => Some(
+                spans
+                    .iter()
+                    .filter_map(|span| span.as_str().or(span["text"].as_str()))
+                    .collect(),
+            ),
+            _ => item["text"].as_str().map(str::to_owned),
+        };
+        match text {
             None => found.push(tf!(
-                "tree {at} has no text string",
-                "tree {at} 没有 text 字符串"
+                "tree {at} has no text string or spans",
+                "tree {at} 没有 text 字符串或 spans"
             )),
             Some(text) => found.extend(over(
                 &tf!("the text length of {at}", "{at} 的 text 长度"),
@@ -404,13 +526,22 @@ fn required(map: &Map<String, Value>, kind: &str) -> Vec<String> {
             t!("items that are strings", "items 都是字符串"),
         ),
         "progress" => need(
-            map.get("value").is_some_and(Value::is_number),
-            t!("a number value", "value 是数字"),
+            match map.get("value") {
+                Some(value) => value.is_null() || value.is_number(),
+                None => map.get("kind").is_some_and(|kind| kind == "spinner"),
+            },
+            t!("a value that is a number or null", "value 是数字或 null"),
         ),
         "select" => need(
-            array("options")
-                .is_some_and(|options| !options.is_empty() && options.iter().all(Value::is_string)),
-            t!("options that are strings", "options 都是字符串"),
+            array("options").is_some_and(|options| {
+                !options.is_empty()
+                    && (options.iter())
+                        .all(|option| option.is_string() || option["label"].is_string())
+            }),
+            t!(
+                "options that are strings or objects with a label",
+                "options 都是字符串或带有 label 的对象"
+            ),
         ),
         "markdown" => need(text("source"), t!("a source string", "source 字符串")),
         "math" => need(text("latex"), t!("a latex string", "latex 字符串")),
@@ -458,7 +589,20 @@ fn required(map: &Map<String, Value>, kind: &str) -> Vec<String> {
                 "version 为 1，且 formats 包含 rgbaFile 或 rgbaBase64"
             ),
         ),
-        "tree" => need(array("items").is_some(), t!("an items array", "items 数组")),
+        "tree" => {
+            need(array("items").is_some(), t!("an items array", "items 数组"));
+            need(
+                match map.get("selected") {
+                    Some(Value::Array(ids)) => ids.iter().all(tree_id),
+                    Some(Value::Null) | None => true,
+                    Some(id) => tree_id(id),
+                },
+                t!(
+                    "selected to be an item id or an array of them",
+                    "selected 是项的 id 或由其组成的数组"
+                ),
+            );
+        }
         "box" => need(
             map.get("children").is_none_or(Value::is_array),
             t!("children to be an array", "children 是数组"),
@@ -466,4 +610,9 @@ fn required(map: &Map<String, Value>, kind: &str) -> Vec<String> {
         _ => {}
     }
     missing
+}
+
+/// Whether `value` can be the id of a tree item.
+fn tree_id(value: &Value) -> bool {
+    (value.as_str()).is_some_and(|id| !id.is_empty() && id.chars().count() <= limit("treeItemId"))
 }
