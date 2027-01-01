@@ -22,7 +22,7 @@ use crate::edit;
 use crate::init::ask::{Answer, Asker, Question};
 use crate::lang::{t, tf};
 use crate::project::{Kind, Project, strip_jsonc};
-use crate::style;
+use crate::{style, version};
 
 use handler::{Handler, Hint};
 
@@ -98,7 +98,7 @@ const WHATS: &[What] = &[
     any("server", "A language server for a language", "某种语言的语言服务器", declarative::server),
     any("filetype", "File extensions for an existing language", "已有语言的文件扩展名", declarative::filetype),
     any("language", "A new language with its file extensions", "带文件扩展名的新语言", declarative::language_definition),
-    any("grammar", "A new language with a syntax highlighting rule file", "带语法高亮规则文件的新语言", declarative::grammar),
+    any("grammar", "A syntax highlighting rule file for a new or a built-in language", "为新语言或内置语言添加语法高亮规则文件", declarative::grammar),
     any("theme", "A color theme", "配色主题", declarative::theme),
     any("icons", "A file icon for some extensions", "某些扩展名的文件图标", declarative::icons),
     any("setting", "A setting the user changes", "供用户修改的设置", declarative::setting),
@@ -117,7 +117,7 @@ const WHATS: &[What] = &[
     only_code("edit", "Change documents through the editor", "通过编辑器修改文档", code::edit),
     only_code("formatting", "Format documents of some languages in the process", "在进程中格式化某些语言的文档", code::formatting),
     only_code("keys", "Read the keys typed in the editor", "读取在编辑区中键入的按键", code::keys),
-    only_code("commands", "Run editor commands and type Vim keys", "执行编辑器命令，输入 Vim 按键", code::commands),
+    only_code("commands", "Run editor commands, type Vim keys and restart language servers", "执行编辑器命令，输入 Vim 按键，重启语言服务器", code::commands),
     only_code("projects", "List the recent projects and open them", "列出最近的项目并打开它们", code::projects),
 ];
 
@@ -141,6 +141,8 @@ struct Ctx<'a, 'b> {
     /// New files: path in the plugin folder and content.
     files: Vec<(String, String)>,
     permissions: Vec<Value>,
+    /// The raised `winc` range.
+    winc: Option<String>,
     hint: Option<Hint>,
 }
 
@@ -278,6 +280,15 @@ impl Ctx<'_, '_> {
         }
         self.files.push((path.to_owned(), text));
         Ok(())
+    }
+
+    /// Raises the `winc` range when it admits a Winc older than `first`.
+    fn needs(&mut self, first: &str) {
+        let range = field(self.manifest(), "winc").unwrap_or("*");
+        if let Some(range) = version::raised(range, first) {
+            self.set(&["winc"], json!(range));
+            self.winc = Some(range);
+        }
     }
 
     /// Queues a permission unless the manifest or an earlier change has it.
@@ -474,6 +485,7 @@ struct Done {
     what: &'static str,
     outputs: Vec<Output>,
     permissions: Vec<Value>,
+    winc: Option<String>,
     handler: Option<Handler>,
 }
 
@@ -676,6 +688,7 @@ fn add(args: &Args, asker: &mut Asker, project: &Project) -> Answer<Done> {
         texts: Vec::new(),
         files: Vec::new(),
         permissions: Vec::new(),
+        winc: None,
         hint: None,
     };
     (what.run)(&mut ctx)?;
@@ -692,6 +705,7 @@ fn add(args: &Args, asker: &mut Asker, project: &Project) -> Answer<Done> {
         what: what.name,
         outputs,
         permissions: ctx.permissions,
+        winc: ctx.winc,
         handler,
     })
 }
@@ -736,6 +750,7 @@ fn print_json(project: &Project, done: &Done) {
             "changed": paths(false),
             "created": paths(true),
             "permissions": permissions,
+            "winc": done.winc,
             "handler": done.handler.as_ref().map(Handler::json),
         })
     );
@@ -763,6 +778,16 @@ fn report(project: &Project, done: &Done) {
         for permission in &done.permissions {
             println!("  {} {}", style::ok("+"), permission_name(permission));
         }
+    }
+    if let Some(range) = &done.winc {
+        style::section(
+            t!("Winc versions", "Winc 版本"),
+            t!(
+                "Raised in plugin.json to the first Winc that has this.",
+                "已在 plugin.json 中提升到第一个支持此功能的 Winc。"
+            ),
+        );
+        println!("  {} {range}", style::accent("~"));
     }
     if let Some(handler) = &done.handler {
         handler.print(&project.folder);

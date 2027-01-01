@@ -52,6 +52,14 @@ fn help() -> String {
     )
 }
 
+/// Whether `id` names a built-in language of Winc.
+pub fn built_in_language(id: &str) -> bool {
+    REFERENCE
+        .split_once("### Built-in language identifiers")
+        .and_then(|(_, rest)| rest.split("```").nth(1))
+        .is_some_and(|list| list.split_whitespace().skip(1).any(|known| known == id))
+}
+
 static LINK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\]\((https?://[^)]+)\)").expect("valid pattern"));
 

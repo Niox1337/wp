@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use semver::{BuildMetadata, Prerelease, Version};
+use semver::{BuildMetadata, Op, Prerelease, Version, VersionReq};
 
 use crate::lang::tf;
 
@@ -43,4 +43,37 @@ pub fn bump(version: &Version, part: &str) -> Result<Version, String> {
         pre: Prerelease::EMPTY,
         build: BuildMetadata::EMPTY,
     })
+}
+
+/// Whether `range` admits a version older than `first`.
+pub fn admits_older(range: &str, first: &str) -> bool {
+    let Ok(first) = parse(first) else {
+        return false;
+    };
+    let before = if first.patch > 0 {
+        Version::new(first.major, first.minor, first.patch - 1)
+    } else if first.minor > 0 {
+        Version::new(first.major, first.minor - 1, u64::MAX)
+    } else if first.major > 0 {
+        Version::new(first.major - 1, u64::MAX, u64::MAX)
+    } else {
+        return false;
+    };
+    VersionReq::parse(range).is_ok_and(|req| req.matches(&before))
+}
+
+/// `range` with `first` as its lowest version, or `None` when it admits no older version. The
+/// upper bounds of the range stay.
+pub fn raised(range: &str, first: &str) -> Option<String> {
+    if !admits_older(range, first) {
+        return None;
+    }
+    let parts = VersionReq::parse(range).ok()?.comparators;
+    let bounds = (parts.iter())
+        .filter(|part| !matches!(part.op, Op::Greater | Op::GreaterEq))
+        .map(ToString::to_string);
+    let all: Vec<String> = std::iter::once(format!(">={first}"))
+        .chain(bounds)
+        .collect();
+    Some(all.join(", "))
 }

@@ -67,8 +67,9 @@ pub fn text() -> String {
                      --in PLACE            terminal or background, where a command runs (default: terminal)\n\
                      --target TARGET       What a button, menu item or keybinding runs: a command id,\n\
                      \x20                     page:ID.PAGE, dialog:ID.DIALOG, main:ID.ACTION or a built-in command\n\
-                     --where PLACE         toolbar, tabbar or statusbar for a button, a list of menus for a\n\
-                     \x20                     menu item, tab, sidebar, section, panel or dock for a page\n\
+                     --where PLACE         toolbar, tabbar, statusbar, sidebar or gitCommit for a button, a\n\
+                     \x20                     list of menus for a menu item, tab, sidebar, section, panel or\n\
+                     \x20                     dock for a page\n\
                      --key KEYS            The keyboard shortcut of a keybinding or an action\n\
                      --language ID         The language of snippets, a formatter, a fixer, a server or file types\n\
                      --languages LIST      The languages to follow, complete, decorate or preview, or * for all\n\
@@ -92,8 +93,8 @@ pub fn text() -> String {
                      --in PLACE            命令的运行位置，terminal 或 background（默认值：terminal）\n\
                      --target TARGET       按钮、菜单项或快捷键运行的目标：命令 ID、\n\
                      \x20                     page:ID.PAGE、dialog:ID.DIALOG、main:ID.ACTION 或内置命令\n\
-                     --where PLACE         按钮用 toolbar、tabbar 或 statusbar，菜单项用菜单列表，\n\
-                     \x20                     页面用 tab、sidebar、section、panel 或 dock\n\
+                     --where PLACE         按钮用 toolbar、tabbar、statusbar、sidebar 或 gitCommit，\n\
+                     \x20                     菜单项用菜单列表，页面用 tab、sidebar、section、panel 或 dock\n\
                      --key KEYS            快捷键条目或动作的按键组合\n\
                      --language ID         代码片段、格式化器、修复器、服务器或文件类型的语言\n\
                      --languages LIST      要跟踪、补全、装饰或预览的语言，* 表示所有语言\n\

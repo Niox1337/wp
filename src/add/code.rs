@@ -128,9 +128,11 @@ const KEYS: Hint = Hint {
 const COMMANDS: Hint = Hint {
     features: &[],
     methods: "winc/runCommand {command}: a request, runs an editor command such as toggleWordWrap, answered with {ran}\n\
-              winc/sendKeys {keys}: a request, types Vim keys such as dd into the current text editor",
+              winc/sendKeys {keys}: a request, types Vim keys such as dd into the current text editor\n\
+              winc/restartLanguageServer {document}: a request, restarts the language server of a followed document, answered with {restarted}",
     methods_zh: "winc/runCommand {command}: 一个请求，执行 toggleWordWrap 等编辑器命令，返回 {ran}\n\
-                 winc/sendKeys {keys}: 一个请求，向当前文本编辑区输入 dd 等 Vim 按键",
+                 winc/sendKeys {keys}: 一个请求，向当前文本编辑区输入 dd 等 Vim 按键\n\
+                 winc/restartLanguageServer {document}: 一个请求，重启被跟踪文档的语言服务器，返回 {restarted}",
     page: "code-plugins/capabilities",
 };
 

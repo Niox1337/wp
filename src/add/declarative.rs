@@ -3,6 +3,7 @@
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
+use crate::explain::built_in_language;
 use crate::init::ask::{Answer, Options, Question, anything};
 use crate::init::choices::{
     BUTTONS, PLACES, display_name, extension, language_id, no_control_characters, program_name,
@@ -15,9 +16,25 @@ use crate::plugin::{default_name, pretty, snippet_example, snippet_path};
 use super::{Ctx, fail, field, key_name, slug, slug_or};
 
 /// Where a button can go, as the manifest writes it.
-const BAR_PLACES: [&str; 3] = ["toolbar", "tabBar", "statusBar"];
+const BAR_PLACES: [&str; 5] = ["toolbar", "tabBar", "statusBar", "sidebar", "gitCommit"];
 
-const MENU_PLACES: [&str; 12] = [
+const BAR_BUTTONS: Options = &[
+    BUTTONS[0],
+    BUTTONS[1],
+    BUTTONS[2],
+    (
+        "sidebar",
+        "Above the file tree in the sidebar",
+        "侧栏的文件树上方",
+    ),
+    (
+        "gitCommit",
+        "Below the commit message in the commit view",
+        "提交视图的提交信息下方",
+    ),
+];
+
+const MENU_PLACES: [&str; 13] = [
     "file",
     "folder",
     "tab",
@@ -30,6 +47,7 @@ const MENU_PLACES: [&str; 12] = [
     "tag",
     "stash",
     "repository",
+    "terminal",
 ];
 
 const APPEARANCES: Options = &[
@@ -215,7 +233,7 @@ pub fn button(ctx: &mut Ctx) -> Answer<()> {
     let place = ctx.asker.choose(
         "where",
         t!("Where does the button go?", "按钮放在哪里？"),
-        &BUTTONS[..3],
+        BAR_BUTTONS,
         Some(0),
     )?;
     let place = BAR_PLACES[place];
@@ -241,6 +259,11 @@ pub fn button(ctx: &mut Ctx) -> Answer<()> {
     )?;
     let key = format!("button.{}.{}", slug(&target), place.to_lowercase());
     let title = ctx.text(&key, &title);
+    match place {
+        "sidebar" => ctx.needs("0.3.1030"),
+        "gitCommit" => ctx.needs("0.4.408"),
+        _ => {}
+    }
     let entry = json!({ "command": target, "where": place, "title": title });
     ctx.push(&["contributes", "buttons"], entry);
     Ok(())
@@ -253,9 +276,9 @@ pub fn menu(ctx: &mut Ctx) -> Answer<()> {
             default: Some("editor"),
             help: t!(
                 "any of file, folder, tab, editor, selection, project, commit, change, branch, \
-                 tag, stash, repository, separated by commas",
+                 tag, stash, repository, terminal, separated by commas",
                 "file、folder、tab、editor、selection、project、commit、change、branch、\
-                 tag、stash、repository 中的任意几个，用逗号分隔"
+                 tag、stash、repository、terminal 中的任意几个，用逗号分隔"
             ),
             ..Question::new("where", t!("Which menus?", "哪些菜单？"))
         },
@@ -286,6 +309,12 @@ pub fn menu(ctx: &mut Ctx) -> Answer<()> {
         },
         no_control_characters,
     )?;
+    let uses = |names: &[&str]| places.iter().any(|place| names.contains(&place.as_str()));
+    if uses(&["terminal"]) {
+        ctx.needs("0.4.408");
+    } else if uses(&["commit", "change", "branch", "tag", "stash", "repository"]) {
+        ctx.needs("0.4.0");
+    }
     let mut entry = Map::new();
     entry.insert("command".into(), json!(target));
     entry.insert("where".into(), json!(places));
@@ -443,6 +472,22 @@ fn define(ctx: &mut Ctx, grammar: bool) -> Answer<()> {
             "语言 \"{id}\" 已定义。"
         ));
     }
+    let path = format!("syntax/{id}.syntax");
+    if built_in_language(&id) {
+        if !grammar {
+            return fail(tf!(
+                "\"{id}\" is a language of Winc. Use wp add grammar to highlight it with a grammar of the plugin, or wp add filetype to give it more files.",
+                "\"{id}\" 是 Winc 的内置语言。用 wp add grammar 让它使用插件的语法，或用 wp add filetype 为它添加更多文件。"
+            ));
+        }
+        ctx.needs("0.4.408");
+        ctx.file(&path, rules(&id))?;
+        ctx.push(
+            &["contributes", "languages"],
+            json!({ "id": id, "grammar": path }),
+        );
+        return Ok(());
+    }
     let fallback = default_name(&id);
     let name = ctx.asker.text(
         &Question {
@@ -467,7 +512,6 @@ fn define(ctx: &mut Ctx, grammar: bool) -> Answer<()> {
     entry.insert("name".into(), json!(name));
     entry.insert("extensions".into(), json!(extensions));
     if grammar {
-        let path = format!("syntax/{id}.syntax");
         ctx.file(&path, rules(&id))?;
         entry.insert("grammar".into(), json!(path));
     }

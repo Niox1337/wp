@@ -4,7 +4,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use semver::{Version, VersionReq};
 use serde_json::{Value, json};
 
 use crate::args::{self, Spec};
@@ -64,23 +63,6 @@ fn license(project: &Project) -> Option<&'static str> {
     recognised(&text).first().copied()
 }
 
-/// Whether `range` admits a Winc older than [`CODE_FIRST`], the first one that loads code plugins.
-fn admits_older(range: &str) -> bool {
-    let Ok(first) = version::parse(CODE_FIRST) else {
-        return false;
-    };
-    let before = if first.patch > 0 {
-        Version::new(first.major, first.minor, first.patch - 1)
-    } else if first.minor > 0 {
-        Version::new(first.major, first.minor - 1, u64::MAX)
-    } else if first.major > 0 {
-        Version::new(first.major - 1, u64::MAX, u64::MAX)
-    } else {
-        return false;
-    };
-    VersionReq::parse(range).is_ok_and(|req| req.matches(&before))
-}
-
 fn upgrade(folder: Option<&Path>, steps: &mut Steps) -> Result<Value, String> {
     let project = Project::open(folder)?;
     let manifest = project.manifest();
@@ -129,7 +111,7 @@ fn upgrade(folder: Option<&Path>, steps: &mut Steps) -> Result<Value, String> {
     }
     if code
         && let Some(range) = manifest.get("winc").and_then(Value::as_str)
-        && admits_older(range)
+        && version::admits_older(range, CODE_FIRST)
     {
         edits.push((
             "winc",
