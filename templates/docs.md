@@ -76,6 +76,7 @@ Read the page for a feature before using it. Every page is listed with its addre
 - [Document View Messages](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/document-views-protocol/)
 - [Canvas](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/canvas/)
 - [Completion](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/completion/)
+- [Hover Text](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/hover/)
 - [Formatting](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/formatting/)
 - [Colors and Change Markers](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/decorations/)
 - [Actions](https://niox1337.github.io/winc-plugin-docs/docs/code-plugins/actions/)
@@ -124,12 +125,14 @@ permissions   "process" | "file" | "edit" | "keys" | "commands" | "projects" | "
               kind     "process" | "file" | "edit"
               scope    "workspace" | "all", used only for file permissions
 requires      [{ program, fallback?, message?, url?, install? }]
+              program and fallback can be written as { macos?, linux?, windows?, default? }
 platforms     ["macos" | "linux" | "windows"]
 categories    ["languages" | "localizations" | "themes" | "snippets" | "formatters" | "debuggers"
                | "source-control" | "viewers" | "databases" | "ai" | "tools"]
-main          { command, platforms?, documents?, documentPatterns?, completion?, formatting?, worktrees?, messages?, binaries? }
+main          { command, platforms?, documents?, documentPatterns?, completion?, formatting?, hover?, worktrees?, messages?, binaries? }
               completion   { languages?, triggerCharacters?, transform? }
               formatting   { languages }
+              hover        { languages }
               binaries     { "<platform>-<architecture>": { url, sha256, size } }
                            keys are macos-arm64 macos-x64 linux-arm64 linux-x64 windows-arm64 windows-x64
 ```
@@ -142,6 +145,8 @@ main          { command, platforms?, documents?, documentPatterns?, completion?,
 | `languages` | [File Types](https://niox1337.github.io/winc-plugin-docs/docs/contributions/file-types/) and [Language Definitions](https://niox1337.github.io/winc-plugin-docs/docs/contributions/language-definitions/) |
 | `grammarFragments` | [Language Definitions](https://niox1337.github.io/winc-plugin-docs/docs/contributions/language-definitions/) |
 | `fileIcons` | [File Icons](https://niox1337.github.io/winc-plugin-docs/docs/contributions/file-icons/) |
+| `directoryIcons` | [File Icons](https://niox1337.github.io/winc-plugin-docs/docs/contributions/file-icons/#folder-icons) |
+| `agentIcons` | [File Icons](https://niox1337.github.io/winc-plugin-docs/docs/contributions/file-icons/#agent-icons) |
 | `localizations` | [Interface Languages](https://niox1337.github.io/winc-plugin-docs/docs/contributions/interface-languages/) |
 | `languageServers` | [Language Servers](https://niox1337.github.io/winc-plugin-docs/docs/contributions/language-servers/) |
 | `debuggers` | [Debug Adapters](https://niox1337.github.io/winc-plugin-docs/docs/contributions/debuggers/) |
@@ -165,17 +170,20 @@ contributes
 │                         lineComments?, blockComments?, nestedComments?, indentUnit?,
 │                         indentAfter?, singleQuotes?, backticks?, tripleQuotes?,
 │                         surround?, nameChars?, folding? }]
+│                      [{ id, grammar }]                       highlighting of a built-in language
 │                      editor   { tabWidth?, insertSpaces?, wordWrap?, rulers?, formatOnSave? }
 │                      folding  { imports? }
 ├── grammarFragments   [path]
 ├── fileIcons          [{ icon, extensions?, fileNames? }]        at least one of extensions and fileNames
+├── directoryIcons     [{ icon, directoryNames }]
+├── agentIcons         [{ icon, names }]
 ├── localizations      [{ id, name, path }]
 ├── languageServers    [{ language | languages, command, args?, env?, platforms?,       starts programs
 │                         localBin?, when?, auto?, versionArgs?, settingsSection?,
 │                         initializationOptions?, settings?, rootMarkers?, install?,
 │                         features?, tools?, npmPackage?, companion? }]
 ├── debuggers          [{ type, language | languages, command | commands, args?,         starts programs
-│                         env?, port?, arguments?, commonArguments?, envFormat?, program?,
+│                         env?, port?, arguments?, commonArguments?, terminalArguments?, envFormat?, program?,
 │                         interpreter?, rootMarkers?, importPathVariable?, nativePrograms?,
 │                         install?, platforms?, localBin?, when? }]
 ├── formatters         [{ language, command, platforms?, localBin?, formatOnSave?, when? }] starts programs
@@ -187,8 +195,8 @@ contributes
 │                         output?, save?, problemPattern?, runOnSave?, when?, platforms?,
 │                         confirm?, requires? }]
 │                      command, args, cwd and env can be written as { macos?, linux?, windows?, default? }
-│                      output   the name of a destination, or { to, path?, language?, title? }
-├── menus              [{ command, where, title?, icon?, position?, when? }]
+│                      output   the name of a destination, or { to, path?, language?, split?, title? }
+├── menus              [{ command, where, title?, icon?, position?, group?, when? }]
 ├── buttons            [{ command, where, title, icon?, when? }]
 ├── pickerProviders    [{ id, title, trigger?, mode?, command, accept }]                    starts programs
 │                      command  { command, args?, cwd?, env?, shell?, platforms? }
@@ -205,7 +213,7 @@ contributes
 ├── dialogs            [{ id, title, description?, fields?, footer?, platforms? }]
 │                      fields   [key | { key, when? } | { title, description?, label, command, when? }]
 │                      footer   { left?, right? }, where a button is { title, command?, action? }
-└── pages              [{ id, title, opens?, where?, icon?, preview? }]          requires main
+└── pages              [{ id, title, opens?, openWithOnly?, where?, when?, icon?, preview? }]   requires main
 ```
 
 ### Conditions and problem patterns
@@ -215,6 +223,7 @@ when             { languages?, extensions?, fileNames?, projectFiles?, gitHosts?
                    remote?, platforms? }
                  the when of a dialog row also has values
                  the when of settings, languageServers, debuggers, formatters and fixers accepts only settings
+                 the when of pages accepts only projectFiles
 problemPattern   the name of a built-in or named pattern, or a pattern object below, or an array of at most 4 items
                  { regexp, file?, line?, column?, endLine?, endColumn?, severity?, message?, code? }
 ```
@@ -227,9 +236,10 @@ problemPattern   the name of a built-in or named pattern, or a pattern object be
 | `stdin` of a command | `none` `selection` `document` `selectionJson` `codeBlockJson` |
 | `save` of a command | `none` `file` `all` |
 | `output` of a command | `notify` `replaceSelection` `replaceSelectionAndKeep` `insert` `replaceDocument` `newDocument` `clipboard` `open` `openFolder` `popup` |
-| `where` of a menu item | `file` `folder` `tab` `editor` `selection` `project` `commit` `change` `branch` `tag` `stash` `repository` |
+| `split` of the output `newDocument` | `left` `right` `up` `down` |
+| `where` of a menu item | `file` `folder` `tab` `editor` `selection` `project` `terminal` `commit` `change` `branch` `tag` `stash` `repository` |
 | `position` of a menu item | `start` `end` |
-| `where` of a button | `tabBar` `statusBar` `toolbar` |
+| `where` of a button | `tabBar` `statusBar` `toolbar` `sidebar` `gitCommit` |
 | `type` of a setting | `string` `boolean` `number` `choice` `flags` `file` `folder` `secret` |
 | `type` of an input | `text` `number` `boolean` `choice` `flags` `file` `folder` `saveFile` `secret` |
 | `browse` of `discover` | `file` `folder` |
@@ -267,7 +277,7 @@ ada antlr apache arkts asciidoc asl assembly astro awk batch c caddy cangjie clo
 cmake codeowners common-lisp cpp csharp css csv cue d dart device-tree diff dockerfile
 dotenv elixir elm erlang fish fortran fsharp gdscript gitattributes gleam glsl go
 graphql groovy handlebars haskell hcl hlsl html http ignore ini jai java javascript
-jinja jq json julia justfile kdl kotlin latex lean less liquid llvm log lua makefile
+jinja jq json jsonc julia justfile kdl kotlin latex lean less liquid llvm log lua makefile
 markdown matlab mdx mermaid meson moonbit nginx nim nix nunjucks nushell objective-c
 objective-cpp ocaml odin pascal perl php powershell prisma prolog properties protobuf
 python r restructuredtext ruby rust sass scala scheme scss shell solidity sparql sql
@@ -302,12 +312,66 @@ The complete list is in "Settings → Shortcuts".
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `colors`        | `frame` `card` `popup` `text` `textMuted` `textDim` `accent` `accentFill` `selection` `error` `warning`                                                                       |
 | `colors.gutter` | `normal` `current`                                                                                                                                                            |
-| `colors.git`    | `modified` `added` `deleted` `conflict`                                                                                                                                       |
-| `colors.syntax` | `text` `keyword` `type` `string` `number` `comment` `function` `decorator` `property` `interpolation`                                                                         |
+| `colors.git`    | `modified` `added` `deleted` `conflict` `untracked` |
+| `colors.diff`   | `modified` `added` `deleted` |
+| `colors.syntax` | `text` `keyword` `type` `string` `number` `comment` `function` `decorator` `property` `interpolation` `variable` `parameter` `constant` `namespace` `builtin` `operator` `tag` `attribute` `escape` `macro` `variant` |
 | `colors.ansi`   | `black` `red` `green` `yellow` `blue` `magenta` `cyan` `white` `brightBlack` `brightRed` `brightGreen` `brightYellow` `brightBlue` `brightMagenta` `brightCyan` `brightWhite` |
+
+All keys are optional. `git.untracked` follows `git.added` when only the latter is set. A category of `syntax` that
+neither the theme nor its `base` sets uses the color of another category. `variable` uses `property`, `parameter` uses
+`variable`, `constant` uses `builtin`, `namespace` and `builtin` use `type`, `operator` uses `text`, `tag` uses
+`keyword`, `attribute` uses `property`, `escape` uses `number`,
+`macro` uses `decorator` and `variant` uses `constant`. `variant` requires Winc 0.4.408 or later.
+
+The following three groups need Winc 0.4.0 or later, and `editor.occurrenceWrite` needs Winc 0.4.408 or later. A color that is
+left out is derived from the colors above. Earlier versions report the groups as unknown keys and apply the rest of the
+theme.
+
+| Location | Keys |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `colors.find`     | `match` `current` `ruler`                                                                             |
+| `colors.terminal` | `foreground` `background` `cursor` `cursorText` `selection`                                           |
+| `colors.editor`   | `caret` `currentLine` `selectionInactive` `occurrence` `matchBrace` `indentGuide` `indentGuideActive` `occurrenceWrite` |
+
+`terminal.cursor` follows `editor.caret` when only the caret is set.
 
 The built-in theme identifiers include `winc-day`, `winc-paper`, `sky`, `paper`, `vermilion`, `mist`,
 `veil-snow`, `veil-linen`, `winc-night` and others. The complete list is the one in "Settings → Appearance".
+
+### Token categories
+
+[Grammars](https://niox1337.github.io/winc-plugin-docs/docs/contributions/language-definitions/#categories) give these categories to text, and the
+`semanticTokenColors` of [themes](https://niox1337.github.io/winc-plugin-docs/docs/contributions/themes/#semantic-colors) gives them colors. The finer categories require
+Winc 0.4.408 or later. A finer category uses the color of its base category unless the theme gives it its own.
+
+| Base category | Finer categories |
+| ------------- | ---------------- |
+| `text` | `punctuation` |
+| `keyword` | `controlKeyword` `modifier` `selfParameter` `clsParameter` |
+| `type` | `class` `interface` `struct` `enum` `typeParameter` `typeAlias` `typedef` `union` `concept` `delegate` `recordClass` `recordStruct` `type.defaultLibrary` `class.defaultLibrary` `interface.defaultLibrary` `struct.defaultLibrary` `enum.defaultLibrary` |
+| `builtin` | `builtinType` `primitive` |
+| `namespace` | `module` |
+| `function` | `method` `member` `extensionMethod` `function.declaration` `method.declaration` `function.defaultLibrary` `method.defaultLibrary` |
+| `property` | `field` `event` `property.readonly` |
+| `variable` | `variable.readonly` `variable.defaultLibrary` |
+| `parameter` | `templateParameter` `macroParameter` |
+| `comment` | `comment.documentation` `xmlDocCommentText` `xmlDocCommentName` `xmlDocCommentDelimiter` `xmlDocCommentAttributeName` `excludedCode` |
+| `string` | `regexp` `character` `header` `formatSpecifier` `stringVerbatim` `string.symbol` `string.path` |
+| `escape` | `string.placeholder` |
+| `operator` | `operatorOverloaded` |
+| `decorator` | `directive` |
+| `tag` | `label` |
+
+- The base categories without finer ones are `number`, `constant`, `variant`, `macro`, `attribute`, `interpolation`,
+  `heading`, `emphasis`, `strong`, `link`, `inserted`, `deleted`, `warning` and `separator`. Grammars can also use `word`
+  and `skip`.
+- Some finer categories use the color of another one first. `recordClass` and `class.defaultLibrary` use `class`,
+  `recordStruct` and `struct.defaultLibrary` use `struct`, `interface.defaultLibrary` uses `interface`,
+  `enum.defaultLibrary` uses `enum`, `member`, `extensionMethod`, `method.declaration` and `method.defaultLibrary` use
+  `method`, and the four categories that start with `xmlDocComment` use `comment.documentation`.
+- `function.definition`, `method.definition` and `keyword.controlFlow` are other names for `function.declaration`,
+  `method.declaration` and `controlKeyword`. Themes can also write `enumMember` for `variant` and
+  `stringEscapeCharacter` for `escape`.
 
 ### Related configuration items
 
