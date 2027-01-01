@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -11,8 +12,15 @@ use super::{Report, Workspace};
 use crate::lang::{t, tf};
 use crate::project::Project;
 
-/// Plays every scenario file of the plugin, each against a fresh process.
-pub fn run_all(report: &mut Report, project: &Project, command: &[String], workspace: &Workspace) {
+/// Plays every scenario file of the plugin, each against a fresh process, which has
+/// `first_wait` for its first message.
+pub fn run_all(
+    report: &mut Report,
+    project: &Project,
+    command: &[String],
+    workspace: &Workspace,
+    first_wait: Duration,
+) {
     let mut files: Vec<PathBuf> = fs::read_dir(project.tests_dir())
         .into_iter()
         .flatten()
@@ -34,7 +42,7 @@ pub fn run_all(report: &mut Report, project: &Project, command: &[String], works
             Ok(scenario) => {
                 let name = scenario["name"].as_str().unwrap_or(&stem).to_owned();
                 {
-                    let played = play(report, &scenario, project, command, workspace);
+                    let played = play(report, &scenario, project, command, workspace, first_wait);
                     (name, played.err())
                 }
             }
@@ -60,6 +68,7 @@ fn play(
     project: &Project,
     command: &[String],
     workspace: &Workspace,
+    mut wait: Duration,
 ) -> Result<(), String> {
     let steps = scenario["steps"]
         .as_array()
@@ -86,15 +95,16 @@ fn play(
                 compact(want)
             );
             let got = session
-                .recv(WAIT)
+                .recv(wait)
                 .map_err(|error| tf!("{wanted}\n  but {error}", "{wanted}\n  实际：{error}"))?
                 .ok_or_else(|| {
                     tf!(
                         "{wanted}\n  but nothing arrived within {} s",
                         "{wanted}\n  实际：{} 秒内没有收到任何消息",
-                        WAIT.as_secs()
+                        wait.as_secs()
                     )
                 })?;
+            wait = WAIT;
             report.coverage.received(&got);
             if !contains(want, &got) {
                 return Err(tf!(

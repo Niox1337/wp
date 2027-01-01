@@ -18,6 +18,7 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -294,6 +295,11 @@ pub struct Budget {
 }
 
 impl Budget {
+    /// How long to wait for the first answer of a new process.
+    fn first_wait(&self) -> Duration {
+        smoke::WAIT.max(Duration::from_millis(self.startup_ms))
+    }
+
     /// The defaults with the values of `[plugins.<plugin folder>.budget]` in the `wp.toml` at
     /// the repository root.
     fn load(project: &Project) -> Result<Self, String> {
@@ -539,7 +545,13 @@ fn execute_with(project: &Project, text: bool, snapshots: bool) -> Result<Report
                     &budget,
                     snapshots,
                 );
-                scenario::run_all(&mut report, project, command, &workspace);
+                scenario::run_all(
+                    &mut report,
+                    project,
+                    command,
+                    &workspace,
+                    budget.first_wait(),
+                );
             }
             Err(error) => report.add(t!("builds", "构建"), Some(error)),
         }

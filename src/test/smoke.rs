@@ -94,6 +94,7 @@ pub fn run(
         problems: Vec::new(),
         stray: Vec::new(),
         number: 0,
+        wait: budget.first_wait(),
         snapshots,
         watch: Watch::new(project, workspace, command),
     };
@@ -124,6 +125,8 @@ struct Smoke<'a> {
     stray: Vec<String>,
     /// The last page or document number handed out.
     number: u64,
+    /// How long `call` waits for an answer.
+    wait: Duration,
     /// Whether the snapshots of the pages are written instead of compared.
     snapshots: bool,
     watch: Watch,
@@ -139,6 +142,7 @@ impl Smoke<'_> {
         self.step(unknown, |smoke| {
             smoke.session.send(hello)?;
             let (response, _) = smoke.call("winc/unknown", json!({}))?;
+            smoke.wait = WAIT;
             smoke.report.measurements.startup_ms = Some(millis(smoke.session.started.elapsed()));
             Ok((response["error"]["code"] != -32601)
                 .then(|| tf!("the answer is {}", "回答是 {}", compact(&response))))
@@ -582,13 +586,13 @@ impl Smoke<'_> {
         let id = self.session.request(method, params, extra)?;
         self.pending.insert(id);
         if !self.pump(
-            WAIT,
+            self.wait,
             |seen| matches!(seen, Seen::Response(got) if *got == id),
         )? {
             return Err(tf!(
                 "no answer to {method} within {} s",
                 "{} 秒内没有收到 {method} 的回答",
-                WAIT.as_secs()
+                self.wait.as_secs()
             ));
         }
         Ok((
