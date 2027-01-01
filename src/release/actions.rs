@@ -134,6 +134,7 @@ pub fn compare(
         .map(|file| fs::read(file).map(|bytes| archive::sha256(&bytes)))
         .collect::<Result<BTreeSet<_>, _>>()
         .map_err(|error| error.to_string())?;
+    clean(project, "run-");
     let mut others = Vec::new();
     let binaries = project.manifest()["main"]["binaries"].as_object();
     for (key, item) in binaries.into_iter().flatten() {
@@ -220,6 +221,20 @@ fn download(
     let mut files = Vec::new();
     walk(&folder, &mut files);
     Ok(Some(files))
+}
+
+/// Removes the folders in `.winc-bin` that are named `prefix` and a number or a version.
+pub fn clean(project: &Project, prefix: &str) {
+    let entries = fs::read_dir(project.folder.join(".winc-bin"));
+    for entry in entries.into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let numbered = (name.to_str())
+            .and_then(|name| name.strip_prefix(prefix))
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+        if numbered && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 /// The file for `key`. Of several, the one below a folder with the name of the plugin folder,

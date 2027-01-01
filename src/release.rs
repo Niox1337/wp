@@ -523,7 +523,12 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
             ),
             &[],
             false,
-            || verify(&packed),
+            || {
+                verify(&packed)?;
+                actions::clean(&project, "run-");
+                actions::clean(&project, "release-");
+                Ok(())
+            },
         )?;
     }
 
@@ -558,7 +563,6 @@ fn release(args: &Args, steps: &mut Steps) -> Result<Value, String> {
         "release": release_url,
         "archives": packed.iter().map(|archive| json!({
             "key": archive.key,
-            "file": archive.file,
             "sha256": archive.sha256,
             "size": archive.size,
             "url": archive.url,
